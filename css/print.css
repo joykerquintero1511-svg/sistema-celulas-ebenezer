@@ -1,198 +1,182 @@
-/* Estilos exclusivos para impresión y generación de PDF estadístico - Red Ebenezer */
-.print-header,
-.print-stats-block,
-.print-signatures {
-    display: none;
-}
+/* ============================================================================
+ * Red Ebenezer v3 — css/print.css
+ * Impresión unificada para admin.html y reportes.html (PDF vía window.print()).
+ * En pantalla: .print-only está oculto. En @media print se oculta todo el resto
+ * de la pantalla y se muestra #print-informe con membrete, KPIs, gráficos como
+ * imagen, tablas de desglose, alertas de inactividad y firmas.
+ * ========================================================================== */
+
+.print-only { display: none; }
 
 @media print {
-    @page {
-        size: portrait;
-        margin: 12mm;
-    }
+    @page { size: A4 portrait; margin: 12mm; }
 
-    body {
+    html, body {
         background: #ffffff !important;
         color: #1c1917 !important;
-        font-size: 10pt;
-        line-height: 1.35;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
     }
+    body {
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        font-size: 10pt;
+        line-height: 1.35;
+        overflow: visible !important;
+    }
 
-    .navbar,
+    /* Todo lo que no sea el bloque de impresión desaparece del papel. */
     .no-print,
+    .navbar,
+    .skip-link,
+    .toast-region,
+    dialog.modal,
+    .report-actions,
     .filters-bar,
-    .btn,
-    .print-hide-table,
-    .cero-en-print {
-        display: none !important;
-    }
+    .filter-chips,
+    .table-toolbar,
+    .pagination,
+    .state__actions,
+    .chart-data,
+    .app-footer { display: none !important; }
 
-    .container {
-        max-width: 100% !important;
-        margin: 0 !important;
-        padding: 0 !important;
-    }
+    main.container > *:not(#print-informe) { display: none !important; }
+    .container { max-width: 100%; margin: 0; padding: 0; }
+    .card { border: none; box-shadow: none; padding: 0; margin-bottom: 10px; }
 
-    .card {
-        border: none !important;
-        box-shadow: none !important;
-        padding: 0 !important;
-        margin-bottom: 10px !important;
-    }
+    .print-only { display: block !important; }
 
-    /* Membrete institucional con logo */
+    /* ---------- Membrete ---------- */
     .print-header {
         display: flex !important;
         align-items: center;
-        gap: 14px;
+        gap: 12px;
+        margin-bottom: 10px;
+        padding: 12px 14px;
         background: #141210 !important;
         color: #ffffff !important;
-        padding: 12px 16px;
-        border-radius: 8px;
         border-bottom: 3px solid #b8824a;
-        margin-bottom: 14px;
+        border-radius: 8px;
+        page-break-inside: avoid;
+        break-inside: avoid;
     }
-
     .print-logo {
+        flex: 0 0 auto;
         width: 68px;
         height: 68px;
         object-fit: contain;
-        background: #ffffff;
         padding: 4px;
-        border-radius: 8px;
-        flex-shrink: 0;
+        background: #ffffff;
+        border-radius: 6px;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
+    .print-header-text { min-width: 0; }
+    .print-header-text p { margin: 0; }
+    .print-title { font-size: 12pt; font-weight: 700; letter-spacing: 0.04em; color: #ffffff !important; }
+    .print-verse { font-size: 8.5pt; font-style: italic; color: #e5b884 !important; margin-top: 1px !important; }
+    .print-subtitle { font-size: 8.5pt; color: #d6d3d1 !important; margin-top: 2px !important; }
+    .print-periodo { font-size: 9.5pt; font-weight: 700; color: #ffffff !important; margin-top: 4px !important; }
+    .print-generado { font-size: 7.5pt; color: #d6d3d1 !important; }
+    .print-filters { margin: 0 0 8px; font-size: 8pt; color: #57534e; }
 
-    .print-header h1 {
-        font-size: 14pt;
-        letter-spacing: 0.4px;
-        color: #ffffff !important;
-        margin: 0;
-    }
-
-    .print-verse {
-        font-size: 8.8pt;
-        color: #e5b884 !important;
-        font-style: italic;
-        margin: 2px 0;
-    }
-
-    .print-header p {
-        font-size: 9.2pt;
-        color: #f5f5f4 !important;
-        margin: 1px 0;
-    }
-
-    .print-periodo {
-        color: #f3e8dc !important;
-        font-weight: 700;
-        margin-top: 3px !important;
-    }
-
-    /* Tarjetas estadísticas compactas */
-    .stats-grid {
-        display: grid !important;
-        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)) !important;
-        gap: 8px !important;
-        margin-bottom: 14px !important;
-    }
-
-    .stat-card {
-        border: 1px solid #d6d3d1 !important;
-        border-top: 3px solid #b8824a !important;
-        border-radius: 6px !important;
-        padding: 7px 6px !important;
-        background: #faf9f6 !important;
-    }
-
-    .stat-card .stat-value {
-        font-size: 12.5pt !important;
-        color: #141210 !important;
-    }
-
-    .stat-card .stat-label {
-        font-size: 7.2pt !important;
-        color: #57534e !important;
-    }
-
-    /* Bloque estadístico y gráficos en PDF */
-    .print-stats-block {
-        display: block !important;
-    }
-
+    /* ---------- Títulos de sección ---------- */
     .print-section-title {
+        margin: 12px 0 5px;
+        padding-left: 7px;
+        border-left: 4px solid #b8824a;
         font-size: 10.5pt;
         font-weight: 700;
-        color: #141210;
-        border-left: 4px solid #b8824a;
-        padding-left: 8px;
-        margin: 12px 0 6px;
+        color: #1c1917;
         page-break-after: avoid;
+        break-after: avoid;
     }
 
-    .print-charts-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
-        margin-bottom: 12px;
+    /* ---------- KPIs ---------- */
+    .print-kpis {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+        gap: 6px;
+        margin: 8px 0 4px;
+    }
+    .print-kpi {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding: 6px 8px;
+        background: #faf9f6 !important;
+        border: 1px solid #d6d3d1;
+        border-top: 3px solid #b8824a;
+        border-radius: 6px;
         page-break-inside: avoid;
+        break-inside: avoid;
     }
+    .print-kpi__label { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #57534e; }
+    .print-kpi__value { font-size: 12.5pt; font-weight: 800; color: #141210; line-height: 1.15; }
+    .print-kpi__value--na { font-size: 7.5pt; font-weight: 600; color: #57534e; }
+    .print-kpi__trend { font-size: 7pt; color: #57534e; }
+    .print-kpi--segment { border-top-color: #d6d3d1; }
 
+    /* ---------- Gráficos ---------- */
+    .print-charts-row {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+    }
     .print-chart-box {
+        padding: 6px;
         border: 1px solid #e7e5e4;
         border-radius: 8px;
-        padding: 8px;
         background: #ffffff;
-        text-align: center;
+        page-break-inside: avoid;
+        break-inside: avoid;
     }
+    .print-chart-box.print-exclude { display: none !important; }
+    .print-chart-img { display: block; width: 100%; max-height: 175px; object-fit: contain; }
+    .print-chart-img:not([src]) { display: none; }
 
-    .print-chart-box img {
-        max-width: 100%;
-        max-height: 175px;
-        height: auto;
-        object-fit: contain;
-    }
-
+    /* ---------- Tablas ---------- */
     .print-table {
         width: 100%;
+        margin: 4px 0 10px;
         border-collapse: collapse;
         font-size: 8.8pt;
-        margin-bottom: 10px;
-        page-break-inside: avoid;
+        page-break-inside: auto;
     }
-
+    .print-table thead { display: table-header-group; }
+    .print-table tr { page-break-inside: avoid; break-inside: avoid; }
     .print-table th {
-        background-color: #141210 !important;
+        padding: 4px 6px;
+        background: #141210 !important;
         color: #ffffff !important;
-        padding: 5px 7px;
-        text-align: left;
         border: 1px solid #141210;
+        font-weight: 700;
+        text-align: left;
     }
+    .print-table th.num, .print-table td.num { text-align: right; }
+    .print-table td { padding: 3px 6px; border: 1px solid #d6d3d1; vertical-align: top; overflow-wrap: anywhere; }
+    .print-table tbody tr:nth-child(even) td { background: #faf9f6 !important; }
 
-    .print-table td {
-        padding: 5px 7px;
-        border: 1px solid #d6d3d1;
-    }
-
-    .print-table tr:nth-child(even) td {
-        background-color: #faf9f6;
-    }
-
-    /* Firmas al final */
+    /* ---------- Firmas ---------- */
     .print-signatures {
         display: flex !important;
         justify-content: space-around;
+        gap: 24px;
         margin-top: 28px;
         page-break-inside: avoid;
+        break-inside: avoid;
+    }
+    .signature-box {
+        width: 210px;
+        padding-top: 6px;
+        border-top: 1px solid #1c1917;
+        font-size: 8.5pt;
+        line-height: 1.4;
+        text-align: center;
+        color: #1c1917;
     }
 
-    .signature-box {
-        text-align: center;
-        width: 210px;
-        border-top: 1px solid #1c1917;
-        padding-top: 5px;
-        font-size: 9pt;
-    }
+    /* Sin animaciones ni transiciones en impresión */
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    a { color: #1c1917; text-decoration: none; }
 }

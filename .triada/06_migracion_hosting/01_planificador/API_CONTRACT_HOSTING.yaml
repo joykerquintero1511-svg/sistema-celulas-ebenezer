@@ -1,0 +1,924 @@
+# ============================================================================
+# API_CONTRACT_HOSTING.yaml — Red Ebenezer · Contrato exacto de la API PHP
+# Handoff 1 de la migración a hosting (Planificador). 2026-12-23.
+# ----------------------------------------------------------------------------
+# Fuente única de verdad para:
+#   - api/index.php y api/lib/*.php (backend PHP)
+#   - js/api-php.js (adaptador que sustituye a window.EbenezerAPI)
+#   - instalar.php (instalador web) en lo que respecta a tablas y errores
+# Cualquier cambio de campo, acción, estado o error exige ADR en
+# .triada/CHANGE_NOTES.md y actualizar este archivo y MYSQL_SCHEMA.sql.
+# ============================================================================
+
+meta:
+  proyecto: sistema-celulas-ebenezer
+  handoff: 1-migracion-hosting
+  version_app: "3.0.0"
+  schema_version: 3
+  fecha: "2026-12-23"
+  idioma: es
+  stack:
+    backend: "PHP >= 8.1 (probar con 8.3), PHP puro, sin Composer ni frameworks"
+    servidor: "Apache/LiteSpeed con .htaccess habilitado (cPanel compartido, Spaceship)"
+    bd: "MySQL 5.7+ / MariaDB 10.4+, InnoDB, utf8mb4 / utf8mb4_unicode_ci"
+    frontend: "HTML5 + CSS3 + JS clásico sin build step; js/api-php.js como adaptador"
+  transporte:
+    base: "api/index.php"
+    formato: "GET api/index.php?accion=<accion>[&consulta] | POST api/index.php?accion=<accion> con cuerpo JSON"
+    content_type_peticion: "application/json (obligatorio en POST con cuerpo)"
+    content_type_respuesta: "application/json; charset=utf-8"
+    misma_origen: true
+    cors: "ninguno; nunca se envían cabeceras Access-Control-*"
+    cabeceras_respuesta_obligatorias: ["Cache-Control: no-store", "X-Content-Type-Options: nosniff", "Content-Type: application/json; charset=utf-8"]
+    peticiones_mutantes:
+      cabecera_csrf: "X-CSRF-Token: <csrf_token>"
+      origen: "si llega cabecera Origin, debe ser igual al origen de la petición (esquema+host+puerto)"
+      cookie: "cookie de sesión PHP (HttpOnly, SameSite=Lax, Secure en HTTPS); el JS no la lee"
+    tamano_maximo_cuerpo_bytes: 65536
+    acciones_desconocidas: "HTTP 404 {ok:false,error:NO_ENCONTRADO,mensaje}"
+    metodo_incorrecto: "HTTP 405 {ok:false,error:NO_PERMITIDO,mensaje}"
+  zona_horaria: "America/Caracas"
+  fechas:
+    fecha_reunion: "YYYY-MM-DD (día local, sin hora)"
+    timestamps: "ISO-8601 UTC con desplazamiento, p. ej. 2026-12-23T18:00:00+00:00 (formato de Supabase/PostgREST)"
+    hoy: "se calcula en America/Caracas en el servidor; nunca se confía en la fecha del cliente"
+  dinero:
+    moneda_default: "Bs"
+    moneda_configurable: true
+    almacenamiento: "DECIMAL(12,2)"
+    rango: "0.00 .. 999999999.99"
+    decimales: 2
+    redondeo: "half-up; el servidor convierte el texto a centavos enteros (sin float) y formatea"
+    impuestos: "no aplica"
+    conversion_moneda: "no aplica"
+    envio_cliente: "string decimal con coma o punto, p. ej. '125.50' o '125,5'; null/vacío = no informado"
+    respuesta: "número JSON con hasta 2 decimales o null (paridad con PostgREST)"
+  http_por_defecto: "200 para éxitos y errores de negocio {ok:false}; ver errors.<codigo>.http para las excepciones"
+
+# ----------------------------------------------------------------------------
+# CONFIGURACIÓN
+# ----------------------------------------------------------------------------
+config_php:
+  archivo: "config/config.php (generado por instalar.php; nunca versionado; protegido por config/.htaccess)"
+  estructura:
+    app:
+      version: {tipo: string, valor: "3.0.0"}
+      zona_horaria: {tipo: string, valor: "America/Caracas"}
+      depurar: {tipo: boolean, valor: false, nota: "true solo en local; nunca muestra detalle al cliente"}
+    db:
+      host: {tipo: string, ejemplo: "localhost"}
+      puerto: {tipo: integer, ejemplo: 3306}
+      nombre: {tipo: string}
+      usuario: {tipo: string}
+      password: {tipo: string}
+      charset: {tipo: string, valor: "utf8mb4"}
+    sesion:
+      nombre: {tipo: string, valor: "EBENEZERSESSID"}
+      inactividad_seg: {tipo: integer, valor: 43200}
+    seguridad:
+      ip_salt: {tipo: string, nota: "64 hex; sal para hash de IP en rate limit y auditoría"}
+    instalado_en: {tipo: string, formato: "ISO-8601 UTC"}
+  reglas:
+    - "Si el archivo no existe o no devuelve un array válido, o config.instalado != '1' en BD: toda acción responde HTTP 503 {ok:false,error:CONFIG_INCOMPLETA,mensaje}."
+    - "api/lib/config.php expone cfg('db.host'), cfg('sesion.nombre'), etc.; api/lib/db.php construye el DSN mysql:host=...;port=...;dbname=...;charset=utf8mb4."
+    - "Tras conectar: SET time_zone = '+00:00'. ATTR_EMULATE_PREPARES=false, ERRMODE_EXCEPTION, FETCH_ASSOC."
+    - "config.php se escribe de forma atómica (temporal + rename); permisos 0640."
+  config_bd:
+    tabla: config
+    clave: "clave VARCHAR(64) PK"
+    valor: "valor VARCHAR(255)"
+    claves:
+      schema_version: {valores: ["3"], default: "3"}
+      app_version: {valores: ["3.0.0"], default: "3.0.0"}
+      backend: {valores: ["php"], default: "php"}
+      instalado: {valores: ["0", "1"], default: "0", nota: "el instalador lo pone en '1' al finalizar"}
+      instalado_en: {tipo: "ISO-8601 UTC", default: "''"}
+      moneda: {tipo: string, min: 1, max: 5, default: "Bs"}
+      inicio_semana: {valores: ["lunes", "domingo"], default: "lunes"}
+      zona_horaria: {valores: ["America/Caracas"], default: "America/Caracas"}
+
+# ----------------------------------------------------------------------------
+# ENUMS (idénticos al contrato v3; valores literales en BD y JSON)
+# ----------------------------------------------------------------------------
+enums:
+  rol:
+    valores: [admin, lider_red, lider_celula]
+    roles_administracion: [admin, lider_red]
+  categoria_celula:
+    valores: [Adultos, Jóvenes, Niños]
+  tipo_celula:
+    valores: [Oración, Crecimiento, Discipulado]
+  estado_perfil:
+    valores: [pendiente, activo, suspendido]
+    derivacion:
+      pendiente: "aprobado = false y suspendido_en = null"
+      activo: "aprobado = true (suspendido_en = null)"
+      suspendido: "aprobado = false y suspendido_en != null"
+  inicio_semana:
+    valores: [lunes, domingo]
+  modo:
+    valores: [seguro, compatibilidad]
+    nota: "la API PHP solo devuelve 'seguro'; 'compatibilidad' existe únicamente en el frontend Supabase"
+  tipo_credencial:
+    valores: [pin, password]
+  accion_auditoria:
+    valores: [instalacion, importacion, perfil_actualizar, admin_aprobar, admin_suspender, admin_restablecer_pin]
+  resultado_importacion:
+    valores: [leidos, insertados, omitidos_duplicado, omitidos_conflicto, omitidos_invalidos, avisos]
+
+# ----------------------------------------------------------------------------
+# ENTIDADES (formas JSON exactas)
+# ----------------------------------------------------------------------------
+entities:
+  perfil:
+    descripcion: "Objeto que devuelven login_lider, login_admin, sesion y perfiles. Los reportes no incrustan el perfil: solo lider_id."
+    campos:
+      id: {tipo: string, formato: uuid, nullable: false}
+      nombre_completo: {tipo: string, min: 3, max: 120, nullable: false}
+      rol: {tipo: "enum:rol", nullable: false}
+      email: {tipo: string, max: 190, nullable: true, nota: "solo lo escribe el instalador; no editable por API"}
+      telefono: {tipo: string, patron: "^\\+?[0-9]{7,15}$", nullable: true}
+      nombre_celula: {tipo: string, max: 120, nullable: true}
+      categoria_predeterminada: {tipo: "enum:categoria_celula", nullable: true}
+      red: {tipo: string, max: 100, nullable: true}
+      sector: {tipo: string, max: 100, nullable: true}
+      anfitrion: {tipo: string, max: 150, nullable: true}
+      aprobado: {tipo: boolean, nullable: false}
+      suspendido_en: {tipo: string, formato: "ISO-8601 UTC", nullable: true}
+      created_at: {tipo: string, formato: "ISO-8601 UTC", nullable: false}
+      updated_at: {tipo: string, formato: "ISO-8601 UTC", nullable: false}
+    nunca_se_devuelven: [sesion_version, credenciales, hash, intentos_fallidos, bloqueado_hasta]
+    orden_lista_perfiles: "aprobado ASC, nombre_completo ASC"
+
+  reporte:
+    descripcion: "Fila de reportes_celulas. El motor de reportes existente consume estos mismos nombres y tipos."
+    campos:
+      id: {tipo: integer, nullable: false, nota: "BIGINT; se devuelve como número JSON"}
+      lider_id: {tipo: string, formato: uuid, nullable: false}
+      fecha_reunion: {tipo: string, formato: "YYYY-MM-DD", nullable: false}
+      categoria_celula: {tipo: "enum:categoria_celula", nullable: false}
+      tipo_celula: {tipo: "enum:tipo_celula", nullable: false}
+      ubicacion: {tipo: string, max: 200, nullable: true, nota: "obligatoria al crear; null solo en reportes heredados importados"}
+      hombres: {tipo: integer, min: 0, max: 10000, nullable: false}
+      mujeres: {tipo: integer, min: 0, max: 10000, nullable: false}
+      jovenes: {tipo: integer, min: 0, max: 10000, nullable: false}
+      jovencitas: {tipo: integer, min: 0, max: 10000, nullable: false}
+      ninos: {tipo: integer, min: 0, max: 10000, nullable: false}
+      observaciones: {tipo: string, max: 1000, nullable: true}
+      visitantes: {tipo: integer, min: 0, max: 100000, nullable: true, nota: "null = no informado; 0 = informado en cero"}
+      miembros_nuevos: {tipo: integer, min: 0, max: 100000, nullable: true}
+      ofrenda: {tipo: number, min: 0, max: 999999999.99, nullable: true, nota: "número JSON o null"}
+      red: {tipo: string, max: 100, nullable: true, nota: "instantánea de perfiles.red al crear"}
+      sector: {tipo: string, max: 100, nullable: true, nota: "instantánea de perfiles.sector al crear"}
+      created_at: {tipo: string, formato: "ISO-8601 UTC", nullable: false}
+    derivados: "total_asistentes se calcula en el cliente (suma de los 5 segmentos); no se envía"
+    orden_listados: "fecha_reunion DESC, created_at DESC, id DESC"
+
+  capacidades:
+    campos:
+      ok: {tipo: boolean, valor: true, nota: "el adaptador lo ignora; presentes por uniformidad"}
+      modo: {tipo: "enum:modo", valor: "seguro"}
+      schema_version: {tipo: integer, valor: 3}
+      moneda: {tipo: string, ejemplo: "Bs"}
+      inicio_semana: {tipo: "enum:inicio_semana"}
+      instalado: {tipo: boolean, valor: true}
+      reportes_ampliados: {tipo: boolean, valor: true}
+      red_sector: {tipo: boolean, valor: true}
+      zona_horaria: {tipo: string, valor: "America/Caracas"}
+      csrf_token: {tipo: string, formato: "64 hex", nota: "token de la sesión PHP; el adaptador lo guarda en memoria y sessionStorage"}
+
+  sesion_respuesta:
+    campos:
+      ok: {tipo: boolean}
+      tipo: {tipo: "string", valores: [lider, admin], nota: "solo cuando ok=true"}
+      perfil: {tipo: "perfil", nota: "solo cuando ok=true"}
+      requiere_cambio: {tipo: boolean, nota: "solo tipo=lider; false en admin"}
+      expira_en: {tipo: string, formato: "ISO-8601 UTC", nota: "inactividad: ahora + 12 h; se renueva en cada petición válida"}
+      csrf_token: {tipo: string, formato: "64 hex"}
+
+  credencial_bd:
+    tabla: credenciales
+    pk: "(perfil_id, tipo)"
+    campos:
+      perfil_id: {tipo: "CHAR(36)", fk: "perfiles.id ON DELETE CASCADE"}
+      tipo: {tipo: "ENUM('pin','password')"}
+      hash: {tipo: "VARCHAR(255)", nota: "password_hash(PASSWORD_DEFAULT)"}
+      requiere_cambio: {tipo: "TINYINT(1)", default: 0, nota: "1 en PIN inicial, aprobación, restablecimiento y cambio"}
+      intentos_fallidos: {tipo: "SMALLINT UNSIGNED", default: 0}
+      bloqueado_hasta: {tipo: "DATETIME NULL (UTC)"}
+      actualizado_en: {tipo: "DATETIME (UTC)"}
+
+  resumen_importacion:
+    campos:
+      perfiles: {leidos: integer, insertados: integer, omitidos_duplicado: integer, omitidos_conflicto: integer, omitidos_invalidos: integer}
+      reportes: {leidos: integer, insertados: integer, omitidos_duplicado: integer, omitidos_invalidos: integer, avisos: integer}
+      nota: "solo contadores; nunca datos personales ni valores de teléfono/email"
+
+# ----------------------------------------------------------------------------
+# PERMISOS (rol × acción; el servidor es la única puerta)
+# ----------------------------------------------------------------------------
+permissions:
+  anonimo:
+    - capacidades
+    - registro
+    - login_lider
+    - login_admin
+    - sesion
+    - logout
+  lider (slot 'lider' válido, perfil aprobado y no suspendido con credencial pin):
+    - sesion
+    - logout
+    - reporte_crear
+    - mis_reportes
+    - cambiar_pin
+  admin (slot 'admin' válido, rol admin|lider_red, perfil aprobado y no suspendido):
+    - sesion
+    - logout
+    - perfiles
+    - reportes
+    - perfil_actualizar
+    - admin_aprobar
+    - admin_suspender
+    - admin_restablecer_pin
+  notas:
+    - "Un perfil puede tener simultáneamente slot admin y slot lider en la misma sesión PHP; cada acción exige el slot correspondiente."
+    - "No existe acceso directo a tablas ni a archivos de config/sql desde el navegador."
+
+# ----------------------------------------------------------------------------
+# SESIÓN, CSRF Y RATE LIMIT (comportamiento común)
+# ----------------------------------------------------------------------------
+session:
+  cookie:
+    nombre: "EBENEZERSESSID (configurable en config.php)"
+    http_only: true
+    secure: "true si la petición es HTTPS; false en HTTP local"
+    same_site: Lax
+    max_age: "sin Max-Age (cookie de sesión del navegador)"
+    path: "/"
+  php:
+    use_strict_mode: true
+    use_only_cookies: true
+    use_trans_sid: false
+    regenerar_id: "session_regenerate_id(true) en cada login correcto"
+  slots:
+    lider: "{perfil_id, sesion_version, expira_en (epoch), requiere_cambio}"
+    admin: "{perfil_id, sesion_version, expira_en (epoch)}"
+  inactividad_seg: 43200
+  validacion_por_peticion: "slot existe, no vencido (expira_en > ahora), perfil existe y activo para el tipo, sesion_version del perfil == la del slot; si no, se borra el slot"
+  revocacion: "suspender, aprobar, restablecer PIN y cambiar PIN incrementan perfiles.sesion_version; las demás sesiones quedan inválidas en la siguiente petición"
+  csrf:
+    emision: "GET capacidades (crea sesión y token si faltan), GET sesion y login correcto (rotación)"
+    transporte: "cabecera X-CSRF-Token (o campo csrf_token en el cuerpo)"
+    exigido_en: "todos los POST"
+    comparacion: "hash_equals con $_SESSION['csrf_token']"
+    fallo: "HTTP 403 {ok:false,error:NO_AUTORIZADO,mensaje:'No tienes autorización para esta acción.'}"
+  logout:
+    con_tipo: "borra solo ese slot; conserva el otro y el token CSRF"
+    sin_tipo: "borra ambos slots, destruye la sesión y regenera el ID"
+    idempotente: true
+  rate_limit:
+    login_lider:
+      clave: "credenciales(perfil_id,'pin') con SELECT ... FOR UPDATE"
+      max_fallos: 5
+      ventana_bloqueo_seg: 900
+      reinicio: "login correcto o expiración del bloqueo"
+      extras: [intentos_restantes, bloqueado_hasta]
+    login_admin:
+      clave: "credenciales(perfil_id,'password') con SELECT ... FOR UPDATE"
+      max_fallos: 5
+      ventana_bloqueo_seg: 900
+      extras: [intentos_restantes, bloqueado_hasta]
+    cambiar_pin:
+      clave: "credenciales(perfil_id,'pin') con SELECT ... FOR UPDATE (solo PIN actual incorrecto cuenta)"
+      max_fallos: 5
+      ventana_bloqueo_seg: 900
+    registro:
+      clave: "intentos_registro(ip_hash, creado_en)"
+      max_intentos: 30
+      ventana_seg: 600
+      ip: "REMOTE_ADDR; hash = sha256(ip . '|' . seguridad.ip_salt)"
+      limpieza: "DELETE oportunista de filas con creado_en < ahora - 24 h"
+      respuesta: "HTTP 429 DEMASIADAS_SOLICITUDES"
+
+# ----------------------------------------------------------------------------
+# ENDPOINTS
+# ----------------------------------------------------------------------------
+endpoints:
+
+  capacidades:
+    metodo: GET
+    ruta: "api/index.php?accion=capacidades"
+    proposito: "Detección de modo, configuración pública y token CSRF inicial."
+    auth: anonimo
+    csrf: false
+    parametros: {}
+    respuesta_ok:
+      http: 200
+      cuerpo: "capacidades (entities.capacidades)"
+    errores:
+      - {codigo: CONFIG_INCOMPLETA, http: 503, cuando: "falta config.php o config.instalado != '1'"}
+      - {codigo: ERROR_DESCONOCIDO, http: 500, cuando: "fallo de BD no controlado"}
+    efectos: "crea la sesión PHP y el csrf_token si no existen; no rota un token existente"
+
+  login_lider:
+    metodo: POST
+    ruta: "api/index.php?accion=login_lider"
+    proposito: "Inicio de sesión de líder con teléfono + PIN."
+    auth: anonimo
+    csrf: true
+    cuerpo:
+      telefono: {tipo: string, requerido: true, normalizacion: "quitar espacios, guiones, paréntesis y puntos; conservar + inicial", regla: "^\\+?[0-9]{7,15}$"}
+      pin: {tipo: string, requerido: true, regla: "^[0-9]{4,8}$"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, perfil: "perfil", requiere_cambio: boolean, expira_en: "ISO-8601 UTC", csrf_token: "64 hex"}
+    errores:
+      - {codigo: VALIDACION, http: 200, cuando: "formato de teléfono o PIN", campos: [telefono, pin]}
+      - {codigo: CREDENCIALES_INVALIDAS, http: 200, cuando: "teléfono inexistente, sin credencial pin o PIN incorrecto", extras: [intentos_restantes]}
+      - {codigo: CUENTA_BLOQUEADA, http: 200, cuando: "5 fallos en 15 min o bloqueo vigente", extras: [bloqueado_hasta, intentos_restantes]}
+      - {codigo: PENDIENTE_APROBACION, http: 200, cuando: "PIN correcto y perfil aprobado=0, suspendido_en=null"}
+      - {codigo: CUENTA_SUSPENDIDA, http: 200, cuando: "PIN correcto y perfil suspendido_en != null"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    reglas:
+      - "No revela si el teléfono existe: inexistente, sin credencial y PIN incorrecto devuelven CREDENCIALES_INVALIDAS."
+      - "No comprueba el rol: cualquier perfil activo con credencial pin puede iniciar sesión de líder."
+    efectos: "guarda el slot lider; rota CSRF y el ID de sesión; reinicia el contador de fallos"
+
+  login_admin:
+    metodo: POST
+    ruta: "api/index.php?accion=login_admin"
+    proposito: "Inicio de sesión de administración con email + contraseña."
+    auth: anonimo
+    csrf: true
+    cuerpo:
+      email: {tipo: string, requerido: true, normalizacion: "trim + minúsculas", regla: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", max: 190}
+      password: {tipo: string, requerido: true, min: 1, max: 200}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, perfil: "perfil", expira_en: "ISO-8601 UTC", csrf_token: "64 hex"}
+    errores:
+      - {codigo: VALIDACION, http: 200, campos: ["admin-email", "admin-password"]}
+      - {codigo: AUTH_INVALIDA, http: 200, cuando: "email inexistente, sin credencial password o contraseña incorrecta", extras: [intentos_restantes]}
+      - {codigo: CUENTA_BLOQUEADA, http: 200, extras: [bloqueado_hasta, intentos_restantes]}
+      - {codigo: SIN_PERFIL_ADMIN, http: 200, cuando: "credencial correcta pero rol no es admin/lider_red o el perfil no está activo"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    efectos: "guarda el slot admin; rota CSRF y el ID de sesión; reinicia el contador de fallos"
+
+  sesion:
+    metodo: GET
+    ruta: "api/index.php?accion=sesion[&tipo=lider|admin]"
+    proposito: "Consulta la sesión vigente y renueva la inactividad."
+    auth: anonimo (responde ok:false si no hay sesión)
+    csrf: false
+    parametros:
+      tipo: {tipo: string, requerido: false, valores: [lider, admin], nota: "sin tipo: prefiere admin y luego lider"}
+    respuesta_ok:
+      http: 200
+      cuerpo: "sesion_respuesta"
+    errores:
+      - {codigo: SESION_INVALIDA, http: 200, cuando: "no hay slot válido para el tipo pedido (o para ninguno); el slot inválido se borra", extras: [csrf_token], nota: "aunque ok=false, la respuesta incluye el csrf_token vigente para resincronizar el adaptador"}
+      - {codigo: VALIDACION, http: 200, cuando: "tipo con valor distinto de lider|admin"}
+    efectos: "si es válida, expira_en = ahora + 12 h en el slot; la respuesta incluye SIEMPRE el csrf_token vigente (también en ok=false)"
+
+  logout:
+    metodo: POST
+    ruta: "api/index.php?accion=logout"
+    proposito: "Cierra la sesión de líder, de administración o ambas."
+    auth: anonimo
+    csrf: true
+    cuerpo:
+      tipo: {tipo: string, requerido: false, valores: [lider, admin], nota: "ausente = cierra ambos y destruye la sesión"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+      - {codigo: VALIDACION, http: 200, cuando: "tipo inválido"}
+    efectos: "borra el/los slot(s); sin tipo destruye la sesión PHP; idempotente (siempre ok:true si el CSRF es válido); si queda sesión viva (p. ej. logout de un solo tipo) la respuesta incluye el csrf_token vigente"
+
+  registro:
+    metodo: POST
+    ruta: "api/index.php?accion=registro"
+    proposito: "Solicitud pública de alta de líder (queda pendiente de aprobación)."
+    auth: anonimo
+    csrf: true
+    cuerpo:
+      nombre_completo: {tipo: string, requerido: true, min: 3, max: 120, nota: "trim"}
+      telefono: {tipo: string, requerido: true, normalizacion: "quitar espacios, guiones, paréntesis y puntos; conservar + inicial", regla: "^\\+?[0-9]{7,15}$"}
+      categoria_predeterminada: {tipo: "enum:categoria_celula", requerido: true}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, id: "uuid v4"}
+    errores:
+      - {codigo: VALIDACION, http: 200, campos: [nombre_completo, telefono, categoria_predeterminada]}
+      - {codigo: TELEFONO_REGISTRADO, http: 200, cuando: "ya existe un perfil con ese teléfono (cualquier estado)"}
+      - {codigo: DEMASIADAS_SOLICITUDES, http: 429, cuando: "más de 30 intentos en 10 min para la IP"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    efectos: "inserta perfiles(id uuid v4, rol lider_celula, aprobado=0, suspendido_en=null, nombre_celula=null); sin credencial; cuenta el intento por IP"
+
+  reporte_crear:
+    metodo: POST
+    ruta: "api/index.php?accion=reporte_crear"
+    proposito: "Alta de un reporte de célula por el líder autenticado."
+    auth: "slot lider"
+    csrf: true
+    cuerpo:
+      fecha_reunion: {tipo: string, formato: "YYYY-MM-DD", requerido: true, regla: ">= 2020-01-01 y <= hoy America/Caracas"}
+      categoria_celula: {tipo: "enum:categoria_celula", requerido: true}
+      tipo_celula: {tipo: "enum:tipo_celula", requerido: true}
+      ubicacion: {tipo: string, requerido: true, min: 1, max: 200, nota: "trim"}
+      hombres: {tipo: integer, requerido: false, min: 0, max: 10000, default: 0}
+      mujeres: {tipo: integer, requerido: false, min: 0, max: 10000, default: 0}
+      jovenes: {tipo: integer, requerido: false, min: 0, max: 10000, default: 0}
+      jovencitas: {tipo: integer, requerido: false, min: 0, max: 10000, default: 0}
+      ninos: {tipo: integer, requerido: false, min: 0, max: 10000, default: 0}
+      observaciones: {tipo: string, requerido: false, max: 1000, nota: "trim; vacío = null"}
+      visitantes: {tipo: integer, requerido: false, min: 0, max: 100000, nullable: true}
+      miembros_nuevos: {tipo: integer, requerido: false, min: 0, max: 100000, nullable: true}
+      ofrenda: {tipo: string, requerido: false, nullable: true, patron: "^\\d{1,9}([.,]\\d{1,2})?$", nota: "texto decimal; coma o punto; null/vacío = no informado"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, id: "entero"}
+    errores:
+      - {codigo: SESION_INVALIDA, http: 200, cuando: "sin slot lider válido"}
+      - {codigo: CUENTA_NO_ACTIVA, http: 200, cuando: "el perfil del slot dejó de estar activo"}
+      - {codigo: VALIDACION, http: 200, campos: [fecha_reunion, categoria_celula, tipo_celula, ubicacion, observaciones, hombres, mujeres, jovenes, jovencitas, ninos, asistencia, visitantes, miembros_nuevos, ofrenda]}
+      - {codigo: REPORTE_DUPLICADO, http: 200, cuando: "ya existe (lider_id, fecha_reunion)"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    reglas:
+      - "lider_id sale del slot; red y sector se copian de perfiles en el momento; nunca se aceptan del cliente."
+      - "Mensajes por campo idénticos a js/lider.js (ver validation.mensajes_campos)."
+    efectos: "INSERT en reportes_celulas con created_at UTC; captura del error 1062 -> REPORTE_DUPLICADO"
+
+  mis_reportes:
+    metodo: GET
+    ruta: "api/index.php?accion=mis_reportes&limite=20&busqueda="
+    proposito: "Historial de reportes del líder autenticado."
+    auth: "slot lider"
+    csrf: false
+    parametros:
+      limite: {tipo: integer, requerido: false, default: 20, rango: "1..100", nota: "se acota al rango; no entero -> 20"}
+      busqueda: {tipo: string, requerido: false, max: 100, nota: "literal, sin comodines; sin distinguir mayúsculas ni acentos; busca en ubicacion, observaciones, categoria_celula, tipo_celula, fecha YYYY-MM-DD y DD/MM/YYYY"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, reportes: "array de reporte (entities.reporte)"}
+    errores:
+      - {codigo: SESION_INVALIDA, http: 200, cuando: "sin slot lider válido"}
+    efectos: "solo lectura; orden fecha_reunion DESC, created_at DESC, id DESC"
+
+  cambiar_pin:
+    metodo: POST
+    ruta: "api/index.php?accion=cambiar_pin"
+    proposito: "Cambio de PIN del líder autenticado."
+    auth: "slot lider"
+    csrf: true
+    cuerpo:
+      pin_actual: {tipo: string, requerido: true, regla: "^[0-9]{4,8}$"}
+      pin_nuevo: {tipo: string, requerido: true, regla: "PIN válido (4..8 dígitos, no repetido, no secuencial) y distinto de pin_actual"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true}
+    errores:
+      - {codigo: SESION_INVALIDA, http: 200}
+      - {codigo: PIN_NO_CONFIGURADO, http: 200, cuando: "el perfil no tiene credencial pin"}
+      - {codigo: CUENTA_BLOQUEADA, http: 200, extras: [bloqueado_hasta, intentos_restantes]}
+      - {codigo: CREDENCIALES_INVALIDAS, http: 200, extras: [intentos_restantes], nota: "PIN actual incorrecto; el adaptador muestra el mensaje contextual 'PIN actual incorrecto.'"}
+      - {codigo: PIN_INVALIDO, http: 200, extras: [mensaje], cuando: "PIN nuevo con formato inválido, trivial o igual al actual"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    reglas:
+      - "Se valida el PIN nuevo antes de verificar el actual (no cuenta como intento si es inválido)."
+      - "El PIN nuevo se hashea con password_hash; nunca se registra."
+    efectos: "actualiza hash, requiere_cambio=0, reinicia intentos/bloqueo, sesion_version+1; el slot actual se actualiza a la nueva versión y requiere_cambio=false; las demás sesiones del perfil quedan inválidas"
+
+  perfiles:
+    metodo: GET
+    ruta: "api/index.php?accion=perfiles"
+    proposito: "Listado completo de perfiles para el panel."
+    auth: "slot admin"
+    csrf: false
+    parametros: {}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, perfiles: "array de perfil (entities.perfil)"}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "sin slot admin válido o rol no administrativo"}
+    efectos: "solo lectura; orden aprobado ASC, nombre_completo ASC"
+
+  reportes:
+    metodo: GET
+    ruta: "api/index.php?accion=reportes"
+    proposito: "Listado completo de reportes para el panel y el motor de informe."
+    auth: "slot admin"
+    csrf: false
+    parametros: {}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true, reportes: "array de reporte (entities.reporte)"}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "sin slot admin válido o rol no administrativo"}
+    efectos: "solo lectura; orden fecha_reunion DESC, created_at DESC, id DESC"
+
+  perfil_actualizar:
+    metodo: POST
+    ruta: "api/index.php?accion=perfil_actualizar"
+    proposito: "Edición de metadatos de un perfil desde el panel."
+    auth: "slot admin"
+    csrf: true
+    cuerpo:
+      id: {tipo: string, requerido: true, formato: uuid}
+      cambios: {tipo: object, requerido: true, nota: "solo los campos modificados; claves desconocidas se ignoran", campos_permitidos: [nombre_completo, telefono, nombre_celula, categoria_predeterminada, rol, red, sector, anfitrion]}
+    campos_permitidos:
+      nombre_completo: {tipo: string, min: 3, max: 120}
+      telefono: {tipo: "string|null", regla: "normalizado; '' -> null; ^\\+?[0-9]{7,15}$"}
+      nombre_celula: {tipo: "string|null", max: 120}
+      categoria_predeterminada: {tipo: "enum:categoria_celula|null"}
+      rol: {tipo: "enum:rol"}
+      red: {tipo: "string|null", max: 100}
+      sector: {tipo: "string|null", max: 100}
+      anfitrion: {tipo: "string|null", max: 150}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403}
+      - {codigo: VALIDACION, http: 200, campos: [nombre_completo, telefono, nombre_celula, categoria_predeterminada, rol, red, sector, anfitrion], cuando: "valores inválidos, cambios vacío o teléfono duplicado (campos.telefono)"}
+      - {codigo: NO_ENCONTRADO, http: 200, cuando: "id vacío o perfil inexistente"}
+      - {codigo: ULTIMO_ADMIN, http: 200, cuando: "el cambio de rol deja sin administradores activos"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    reglas:
+      - "Transacción con bloqueo FOR UPDATE del conjunto de administradores activos y luego del perfil objetivo."
+      - "Si el objetivo es administrador activo y el nuevo rol no es admin/lider_red: contar otros administradores activos; si no hay -> ULTIMO_ADMIN; si hay -> sesion_version+1."
+      - "Nunca se modifican email, aprobado, suspendido_en, sesion_version, id ni created_at."
+    efectos: "UPDATE de perfiles; auditoría perfil_actualizar (solo nombres de campos cambiados)"
+
+  admin_aprobar:
+    metodo: POST
+    ruta: "api/index.php?accion=admin_aprobar"
+    proposito: "Aprobar o reactivar a un líder y asignarle PIN."
+    auth: "slot admin"
+    csrf: true
+    cuerpo:
+      id: {tipo: string, requerido: true, formato: uuid}
+      pin: {tipo: string, requerido: true, regla: "PIN válido 4..8 dígitos"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403}
+      - {codigo: PIN_INVALIDO, http: 200, extras: [mensaje]}
+      - {codigo: NO_ENCONTRADO, http: 200, cuando: "id vacío o perfil inexistente"}
+      - {codigo: NO_PERMITIDO, http: 200, cuando: "el objetivo tiene rol admin o es el propio actor"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    efectos: "upsert credenciales(perfil,'pin') con requiere_cambio=1 e intentos a 0; perfiles.aprobado=1, suspendido_en=null, sesion_version+1; auditoría admin_aprobar"
+
+  admin_suspender:
+    metodo: POST
+    ruta: "api/index.php?accion=admin_suspender"
+    proposito: "Suspender a un líder."
+    auth: "slot admin"
+    csrf: true
+    cuerpo:
+      id: {tipo: string, requerido: true, formato: uuid}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403}
+      - {codigo: NO_ENCONTRADO, http: 200}
+      - {codigo: NO_PERMITIDO, http: 200, cuando: "el objetivo tiene rol admin o es el propio actor"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    efectos: "perfiles.aprobado=0, suspendido_en=COALESCE(suspendido_en, ahora UTC), sesion_version+1; conserva la credencial pin; auditoría admin_suspender"
+
+  admin_restablecer_pin:
+    metodo: POST
+    ruta: "api/index.php?accion=admin_restablecer_pin"
+    proposito: "Restablecer el PIN de un líder."
+    auth: "slot admin"
+    csrf: true
+    cuerpo:
+      id: {tipo: string, requerido: true, formato: uuid}
+      pin: {tipo: string, requerido: true, regla: "PIN válido 4..8 dígitos"}
+    respuesta_ok:
+      http: 200
+      cuerpo: {ok: true}
+    errores:
+      - {codigo: NO_AUTORIZADO, http: 403}
+      - {codigo: PIN_INVALIDO, http: 200, extras: [mensaje]}
+      - {codigo: NO_ENCONTRADO, http: 200}
+      - {codigo: NO_PERMITIDO, http: 200, cuando: "el objetivo tiene rol admin o es el propio actor"}
+      - {codigo: NO_AUTORIZADO, http: 403, cuando: "CSRF u Origin inválidos"}
+    efectos: "upsert credenciales(perfil,'pin') con requiere_cambio=1 e intentos a 0; sesion_version+1; auditoría admin_restablecer_pin"
+
+# ----------------------------------------------------------------------------
+# ERRORES (código estable -> HTTP -> significado). Mensajes = js/errores.js
+# ----------------------------------------------------------------------------
+errors:
+  CREDENCIALES_INVALIDAS:
+    http: 200
+    significado: "Teléfono/PIN incorrectos o perfil inexistente/sin credencial. No revela existencia."
+    mensaje: "Teléfono o PIN incorrectos."
+    mensaje_contextual_cambiar_pin: "PIN actual incorrecto."
+    extras: [intentos_restantes]
+  CUENTA_BLOQUEADA:
+    http: 200
+    significado: "5 fallos en 15 minutos o bloqueo vigente."
+    mensaje: "Demasiados intentos. Intenta de nuevo en unos minutos."
+    extras: [bloqueado_hasta, intentos_restantes]
+  PENDIENTE_APROBACION:
+    http: 200
+    significado: "PIN correcto con perfil pendiente (aprobado=0, suspendido_en=null)."
+    mensaje: "Tu solicitud aún está pendiente de aprobación por la administración."
+  CUENTA_SUSPENDIDA:
+    http: 200
+    significado: "PIN correcto con perfil suspendido (suspendido_en != null)."
+    mensaje: "Tu cuenta está suspendida. Contacta a la administración."
+  CUENTA_NO_ACTIVA:
+    http: 200
+    significado: "Slot válido pero el perfil dejó de estar activo al crear un reporte."
+    mensaje: "Tu cuenta no está activa."
+  PIN_NO_CONFIGURADO:
+    http: 200
+    significado: "Cambio de PIN sobre un perfil sin credencial pin."
+    mensaje: "Tu PIN aún no ha sido asignado. Contacta a la administración."
+  PIN_INVALIDO:
+    http: 200
+    significado: "PIN nuevo con formato inválido, repetido, secuencial o igual al actual (aprobar/restablecer/cambiar)."
+    mensaje: "El PIN debe tener entre 4 y 8 dígitos, sin secuencias ni dígitos repetidos."
+    extras: [mensaje]
+  SESION_INVALIDA:
+    http: 200
+    significado: "Slot ausente, vencido, revocado o perfil inactivo (acciones de datos y sesión)."
+    mensaje: "Tu sesión expiró. Inicia sesión nuevamente."
+  NO_AUTORIZADO:
+    http: 403
+    significado: "Sin slot admin válido, rol no administrativo, CSRF inválido u Origin ajeno."
+    mensaje: "No tienes autorización para esta acción."
+  NO_PERMITIDO:
+    http: 200
+    significado: "Acción no permitida sobre ese perfil (objetivo admin o el propio actor)."
+    mensaje: "Esta acción no está permitida."
+    http_metodo: 405
+  NO_ENCONTRADO:
+    http: 200
+    significado: "Perfil inexistente. (Acción desconocida: HTTP 404 con el mismo código y mensaje 'Recurso no encontrado.')"
+    mensaje: "El perfil ya no existe."
+  VALIDACION:
+    http: 200
+    significado: "Uno o más campos inválidos; cuerpo JSON mal formado (HTTP 400, mensaje 'Solicitud inválida.')."
+    mensaje: "Revisa los campos marcados."
+    extras: [campos]
+  TELEFONO_REGISTRADO:
+    http: 200
+    significado: "El teléfono ya existe en perfiles."
+    mensaje: "Este número de teléfono ya tiene una solicitud o cuenta registrada."
+  REPORTE_DUPLICADO:
+    http: 200
+    significado: "Ya existe un reporte del líder para esa fecha."
+    mensaje: "Ya enviaste un reporte para esa fecha."
+  DEMASIADAS_SOLICITUDES:
+    http: 429
+    significado: "Más de 30 intentos de registro en 10 minutos para la IP."
+    mensaje: "Demasiadas solicitudes en poco tiempo. Intenta más tarde."
+  ULTIMO_ADMIN:
+    http: 200
+    significado: "El cambio de rol dejaría sin administradores activos."
+    mensaje: "No se puede desactivar al último administrador activo."
+  SIN_PERFIL_ADMIN:
+    http: 200
+    significado: "Contraseña correcta pero el perfil no es admin/lider_red o no está activo."
+    mensaje: "Esta cuenta no tiene acceso al panel administrativo."
+  AUTH_INVALIDA:
+    http: 200
+    significado: "Email/contraseña incorrectos (o email inexistente/sin credencial)."
+    mensaje: "Correo electrónico o contraseña incorrectos."
+    extras: [intentos_restantes]
+  CONFIG_INCOMPLETA:
+    http: 503
+    significado: "Falta config/config.php, no es válido o config.instalado != '1'."
+    mensaje: "La aplicación no está configurada. Ejecuta la instalación."
+  RPC_NO_DISPONIBLE:
+    http: 200
+    significado: "Reservado por compatibilidad con el catálogo; la API PHP no lo emite."
+    mensaje: "Operación no disponible en el modo actual."
+  ERROR_RED:
+    http: n/a
+    significado: "Solo en el adaptador: fetch rechazado, timeout o respuesta no JSON."
+    mensaje: "No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo."
+  ERROR_DESCONOCIDO:
+    http: 500
+    significado: "Error no controlado (BD, PHP). Se registra en error_log; nunca se muestra el detalle."
+    mensaje: "Ocurrió un error inesperado. Intenta de nuevo."
+
+# ----------------------------------------------------------------------------
+# VALIDACIÓN (servidor manda; mensajes idénticos a los del cliente)
+# ----------------------------------------------------------------------------
+validation:
+  telefono: {patron: "^\\+?[0-9]{7,15}$", normalizacion: "quitar espacios, guiones, paréntesis y puntos; conservar + inicial"}
+  email: {patron: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", max: 190, normalizacion: "trim + minúsculas"}
+  nombre_completo: {min: 3, max: 120, nota: "trim"}
+  nombre_celula: {max: 120}
+  red: {max: 100}
+  sector: {max: 100}
+  anfitrion: {max: 150}
+  ubicacion: {min: 1, max: 200, obligatorio_al_crear: true}
+  observaciones: {max: 1000}
+  pin: {patron: "^[0-9]{4,8}$", reglas: ["no todos los dígitos iguales", "no secuencia ascendente ni descendente"]}
+  password_admin: {min: 8, max: 200}
+  asistencia:
+    por_segmento: "entero 0..10000; ausente/null/'' -> 0"
+    total_minimo: 1
+  visitantes: "entero 0..100000, null o '' -> null"
+  miembros_nuevos: "entero 0..100000, null o '' -> null"
+  ofrenda: "texto ^\\d{1,9}([.,]\\d{1,2})?$; 0..999999999.99; null o '' -> null; se guarda con 2 decimales"
+  fecha_reunion: ["formato YYYY-MM-DD válido", ">= 2020-01-01", "<= hoy en America/Caracas"]
+  mensajes_campos:
+    fecha_reunion_vacia: "Selecciona la fecha de la reunión."
+    fecha_reunion_invalida: "Selecciona una fecha válida."
+    fecha_reunion_futura: "La fecha no puede ser futura."
+    fecha_reunion_antigua: "La fecha no puede ser anterior al 01/01/2020."
+    categoria_celula: "Categoría no válida."
+    tipo_celula: "Tipo de célula no válido."
+    ubicacion_vacia: "Indica la ubicación de la célula."
+    ubicacion_larga: "La ubicación no puede superar los 200 caracteres."
+    observaciones: "Las observaciones no pueden superar los 1000 caracteres."
+    segmento: "Ingresa un número entero entre 0 y 10000."
+    asistencia: "Registra al menos 1 asistente en la célula."
+    visitantes: "Ingresa un número entero entre 0 y 100000 o deja el campo vacío."
+    miembros_nuevos: "Ingresa un número entero entre 0 y 100000 o deja el campo vacío."
+    ofrenda: "Ingresa un monto entre 0 y 999.999.999,99 con hasta 2 decimales, o deja el campo vacío."
+  mensajes_campos_perfil:
+    nombre_completo: "El nombre debe tener entre 3 y 120 caracteres."
+    rol: "Selecciona un rol."
+    categoria_predeterminada: "Categoría no válida."
+    telefono: "Ingresa un número de teléfono válido (7 a 15 dígitos; puedes iniciar con +)."
+    telefono_duplicado: "Este número de teléfono ya está registrado en otro perfil."
+    nombre_celula: "El nombre de la célula no puede superar los 120 caracteres."
+    red: "El campo no puede superar los 100 caracteres."
+    sector: "El campo no puede superar los 100 caracteres."
+    anfitrion: "El anfitrión no puede superar los 150 caracteres."
+  mensajes_registro:
+    nombre_completo: "Debe tener entre 3 y 120 caracteres."
+    telefono: "Debe ser un teléfono de 7 a 15 dígitos."
+    categoria_predeterminada: "Categoría no válida."
+  mensajes_pin:
+    formato: "El PIN debe tener entre 4 y 8 dígitos."
+    invalido: "El PIN debe tener entre 4 y 8 dígitos, sin secuencias ni dígitos repetidos."
+  cruce:
+    - "Un reporte por líder y fecha (índice único)."
+    - "El último administrador activo no puede suspenderse, degradarse ni quedar sin contraseña."
+    - "Un perfil admin no puede ser aprobado/suspendido/restablecido por PIN; un admin no puede ejecutar esas acciones sobre sí mismo."
+    - "Un perfil aprobado no puede tener suspendido_en; al suspender se fija y se revoca la sesión."
+    - "Al crear un reporte, red y sector se copian del perfil y no se aceptan del cliente."
+
+# ----------------------------------------------------------------------------
+# ADAPTADOR js/api-php.js — interfaz intercambiable con js/api.js
+# ----------------------------------------------------------------------------
+adapter_api_php:
+  archivo: "js/api-php.js"
+  carga: "en las 5 páginas, inmediatamente después de <script src=\"js/api.js\"></script> y antes de auth.js y del controlador"
+  activacion: "solo si window.EBENEZER_CONFIG && EBENEZER_CONFIG.BACKEND === 'php'; en cualquier otro caso retorna sin modificar window.EbenezerAPI ni emitir eventos"
+  reemplazo: "window.EbenezerAPI = <objeto adaptador>"
+  marca: "EbenezerAPI.__backend = 'php' (solo informativo para pruebas; la UI no lo usa)"
+  base: "EBENEZER_CONFIG.API_BASE || 'api/index.php'"
+  almacenamiento:
+    modo: "sessionStorage['ebenezer_modo'] = {modo, capacidades, ts}; caché 5 min (misma clave y forma que api.js)"
+    csrf: "sessionStorage['ebenezer_php_csrf'] (64 hex) + copia en memoria"
+    pistas_sesion: "sessionStorage['ebenezer_php_lider'] y ['ebenezer_php_admin']: '1' si esta pestaña inició/validó esa sesión; sin secretos"
+  peticion:
+    credenciales: "credentials: 'same-origin' (cookie de sesión PHP)"
+    cache: "no-store"
+    headers: "Accept: application/json; en POST Content-Type: application/json y X-CSRF-Token"
+    error_red: "fetch rechazado, timeout o respuesta no JSON -> {ok:false, error:'ERROR_RED', mensaje:<catálogo>}; en sesionActual -> null"
+    csrf_reintento: "si un POST responde error==='NO_AUTORIZADO', hace GET capacidades, actualiza el token y reintenta UNA vez; si vuelve a fallar devuelve NO_AUTORIZADO"
+    sesion_invalida: "en acciones de datos (reporte_crear, mis_reportes, cambiar_pin) borra la pista de líder y emite ebenezer:sesion-expirada {origen:'lider'}"
+  errores:
+    mapeo: "usa window.EbenezerErrores.mapearError({codigo}, contexto) para el mensaje; si la respuesta trae 'mensaje' propio (PIN_INVALIDO, NO_PERMITIDO) lo conserva; propaga campos, intentos_restantes y bloqueado_hasta"
+    validacion_cliente: "loginLider, loginAdmin y registrarLider replican las validaciones de formato de api.js (VALIDACION con campos) antes de llamar al servidor; crearReporte delega la validación en el servidor (mismos nombres y mensajes)"
+    modo_error: "si asegurarModo() devuelve 'error', login/registro/reportes devuelven {ok:false,error:'ERROR_RED'} como api.js"
+  eventos:
+    emite: ["ebenezer:modo-detectado", "ebenezer:sesion-expirada", "ebenezer:datos-actualizados", "ebenezer:pin-requiere-cambio"]
+    mecanismo: "bus interno on/emitir + window.dispatchEvent(new CustomEvent(...)) igual que api.js"
+  claves:
+    MODO: "ebenezer_modo"
+    SESION_LIDER: "ebenezer_sesion_lider"
+    COMPAT_LIDER: "ebenezer_compat_lider"
+    COMPAT_ADMIN: "ebenezer_compat_admin"
+    PHP_LIDER: "ebenezer_php_lider"
+    PHP_ADMIN: "ebenezer_php_admin"
+    PHP_CSRF: "ebenezer_php_csrf"
+  metodos:
+    detectarModo:
+      firma: "async detectarModo(opciones) -> Promise<{modo:'seguro'|'error', capacidades: object|null, error?: {codigo, mensaje}}>"
+      comportamiento: "con {forzar:true} limpia memoria y sessionStorage; si hay caché vigente la devuelve; si no, GET capacidades; éxito -> normaliza {modo, schema_version, moneda, inicio_semana, instalado, reportes_ampliados, red_sector}, guarda csrf, cachea 5 min, emite ebenezer:modo-detectado y devuelve {modo:'seguro', capacidades}; error (red, 503 CONFIG_INCOMPLETA, 500) -> {modo:'error', capacidades:null, error:{codigo, mensaje}}, sin cachear el error; emite el evento"
+      nota: "nunca devuelve 'compatibilidad'"
+    getModo: "() -> 'seguro'|'error'|null (memoria o caché)"
+    getCapacidades: "() -> capacidades|null (memoria o caché)"
+    loginLider:
+      firma: "async loginLider(telefono, pin) -> Promise<{ok:true, perfil, requiere_cambio, expira_en}|{ok:false, error, mensaje, campos?, intentos_restantes?, bloqueado_hasta?}>"
+      comportamiento: "validación de formato local (telefono, pin); POST login_lider; éxito -> guarda CSRF, marca pista lider, emite ebenezer:pin-requiere-cambio {perfil_id} si requiere_cambio; propaga la respuesta"
+    loginAdmin:
+      firma: "async loginAdmin({email, password}) -> Promise<{ok:true, perfil}|{ok:false, error, mensaje, campos?}>"
+      comportamiento: "validación local con claves admin-email/admin-password; POST login_admin; éxito -> perfilAdminMemoria = perfil, guarda CSRF, marca pista admin; devuelve {ok:true, perfil}"
+    sesionActual:
+      firma: "async sesionActual(tipoPreferido?) -> Promise<{tipo:'lider'|'admin', perfil, requiere_cambio?}|null>"
+      comportamiento: "tipo 'lider' -> GET sesion?tipo=lider -> {tipo:'lider', perfil, requiere_cambio}; tipo 'admin' -> GET sesion?tipo=admin -> {tipo:'admin', perfil} y perfilAdminMemoria; sin tipo -> GET sesion (el servidor prefiere admin); ok=false -> null y borra la pista del tipo pedido (sin tipo: ambas); error de red -> null sin tocar pistas; éxito -> guarda CSRF (también viene en ok=false) y marca la pista del tipo devuelto"
+    cerrarSesion:
+      firma: "async cerrarSesion(tipo?) -> Promise<void>"
+      comportamiento: "POST logout {tipo: tipo || null}; pase lo que pase limpia las pistas (todas si no hay tipo; la indicada si hay tipo), perfilAdminMemoria si corresponde y el CSRF si se cerró todo"
+    registrarLider:
+      firma: "async registrarLider({nombre_completo, telefono, categoria_predeterminada}) -> Promise<{ok:true, id}|{ok:false, error, mensaje, campos?}>"
+      comportamiento: "validación local (nombre 3..120, teléfono, categoría) con los mismos campos que api.js; POST registro; devuelve {ok:true, id} o el error"
+    crearReporte:
+      firma: "async crearReporte(datos) -> Promise<{ok:true, id}|{ok:false, error, mensaje, campos?}>"
+      comportamiento: "normaliza (enteros truncados, ofrenda a texto con 2 decimales, observaciones trim/null, ubicacion trim) y POST reporte_crear; éxito -> emite ebenezer:datos-actualizados {entidad:'reportes'} y devuelve {ok:true, id}; SESION_INVALIDA -> borra pista lider, emite sesion-expirada y devuelve el error"
+    listarMisReportes:
+      firma: "async listarMisReportes({limite, busqueda}?) -> Promise<{ok:true, reportes}|{ok:false, error, mensaje}>"
+      comportamiento: "limite acotado 1..100 (defecto 20); GET mis_reportes?limite=&busqueda=; éxito -> {ok:true, reportes}; SESION_INVALIDA -> emite sesion-expirada"
+    cambiarPin:
+      firma: "async cambiarPin(pinActual, pinNuevo) -> Promise<{ok:true}|{ok:false, error, mensaje, campos?}>"
+      comportamiento: "POST cambiar_pin; éxito -> {ok:true}; CREDENCIALES_INVALIDAS -> mensaje contextual 'PIN actual incorrecto.'; SESION_INVALIDA -> emite sesion-expirada"
+    listarPerfiles:
+      firma: "async listarPerfiles() -> Promise<{ok:true, perfiles}|{ok:false, error, mensaje}>"
+      comportamiento: "GET perfiles"
+    listarReportes:
+      firma: "async listarReportes() -> Promise<{ok:true, reportes}|{ok:false, error, mensaje}>"
+      comportamiento: "GET reportes"
+    actualizarPerfil:
+      firma: "async actualizarPerfil(id, cambios) -> Promise<{ok:true}|{ok:false, error, mensaje, campos?}>"
+      comportamiento: "POST perfil_actualizar {id, cambios}; éxito -> emite ebenezer:datos-actualizados {entidad:'perfiles'} y {ok:true}"
+    aprobarLider:
+      firma: "async aprobarLider(id, pin) -> Promise<{ok:true}|{ok:false, error, mensaje, campos?}>"
+      comportamiento: "POST admin_aprobar {id, pin}; éxito -> emite datos-actualizados perfiles"
+    suspenderLider:
+      firma: "async suspenderLider(id) -> Promise<{ok:true}|{ok:false, error, mensaje}>"
+      comportamiento: "POST admin_suspender {id}; éxito -> emite datos-actualizados perfiles"
+    restablecerPin:
+      firma: "async restablecerPin(id, pin) -> Promise<{ok:true}|{ok:false, error, mensaje}>"
+      comportamiento: "POST admin_restablecer_pin {id, pin}; éxito -> emite datos-actualizados perfiles"
+    "on": "(evento, manejador) -> boolean (bus interno; igual que api.js)"
+    emitir: "(evento, detalle) -> void (bus interno + CustomEvent)"
+    haySesionGuardada:
+      firma: "(tipo?) -> boolean"
+      comportamiento: "tipo 'lider' -> existe la pista ebenezer_php_lider; 'admin' -> existe ebenezer_php_admin; sin tipo -> cualquiera de las dos"
+    getPerfilAdminMemoria: "() -> perfil admin en memoria o null"
+    normalizarTelefono: "(telefono) -> string (quitar espacios, guiones, paréntesis y puntos)"
+    telefonoValido: "(telefono) -> boolean (^\\+?[0-9]{7,15}$ sobre el normalizado)"
+  consumidores_verificados:
+    auth.js: ["on", detectarModo, sesionActual, telefonoValido, loginLider, loginAdmin, registrarLider, cerrarSesion, haySesionGuardada]
+    lider.js: [crearReporte, listarMisReportes, cambiarPin]
+    admin.js: [listarPerfiles, listarReportes, actualizarPerfil, aprobarLider, suspenderLider, restablecerPin, normalizarTelefono, telefonoValido, sesionActual]
+    reportes.js: [listarReportes, listarPerfiles, sesionActual, detectarModo]
+  formas_esperadas_por_los_controladores:
+    - "perfil.id, perfil.nombre_completo, perfil.rol, perfil.nombre_celula, perfil.categoria_predeterminada, perfil.aprobado, perfil.suspendido_en, perfil.created_at (YYYY-MM-DD...), perfil.telefono, perfil.red, perfil.sector, perfil.anfitrion"
+    - "reporte.* con los nombres de entities.reporte; ofrenda número|null; id número; fecha_reunion YYYY-MM-DD; created_at ISO"
+    - "resultados de error con error, mensaje y campos (mapa campo->mensaje) para pintarErrores/marcarError"
+    - "capacidades.reportes_ampliados y capacidades.red_sector controlan la visibilidad de campos v3"
+    - "requiere_cambio en loginLider y sesionActual('lider') controla el aviso de cambio de PIN"
+
+# ----------------------------------------------------------------------------
+# INSTALADOR — contrato mínimo (detalle en BLUEPRINT_HOSTING.md §9.1)
+# ----------------------------------------------------------------------------
+installer:
+  archivo: "instalar.php (+ instalar-inc/*.php)"
+  bloqueo: "si existe config/instalar.lock o config/config.php -> HTTP 403 y página de bloqueo, sin ejecutar ningún paso"
+  pasos: [1_entorno_y_preferencias, 2_base_de_datos, 3_esquema, 4_importacion_opcional, 5_administrador, 6_pins_y_finalizar]
+  lock:
+    ruta: "config/instalar.lock"
+    contenido: {version: 1, instalado_en: "ISO-8601 UTC", app_version: "3.0.0", schema_version: 3}
+    secretos: ninguno
+  archivos_generados: ["config/config.php", "config/instalar.lock"]
+  importacion:
+    rest:
+      url_base: "https://<proyecto>.supabase.co (https obligatorio; host terminado en .supabase.co)"
+      cabeceras: ["apikey: <anon>", "Authorization: Bearer <anon>", "Accept: application/json"]
+      tablas: ["perfiles", "reportes_celulas"]
+      consulta: "select=*&order=id.asc&limit=500&offset=N"
+      max_paginas_por_tabla: 50
+      solo_lectura: true
+      timeout_seg: 20
+    json:
+      forma: {perfiles: "array", reportes_celulas: "array"}
+      tamano_maximo_bytes: 5242880
+    perfiles:
+      preserva_id: true
+      omite_si_id_existe: true
+      omite_si_telefono_o_email_en_otro_perfil: true
+      campos_opcionales_ausentes: "quedan NULL (red, sector, anfitrion, nombre_celula, categoria_predeterminada, telefono, email)"
+      suspendido_en: "ISO -> UTC; si aprobado=1 se fuerza NULL"
+      created_at: "ISO -> UTC; si falta, ahora"
+      sesion_version: 1
+    reportes:
+      preserva_id: false
+      omite_si_lider_inexistente: true
+      omite_si_fecha_categoria_tipo_o_conteos_invalidos: true
+      omite_si_lider_y_fecha_duplicados: true
+      recorta: {ubicacion: 200, observaciones: 1000, red: 100, sector: 100}
+      campos_opcionales_ausentes: "visitantes/miembros_nuevos/ofrenda -> NULL; ubicacion -> NULL; red/sector -> copia del perfil del líder"
+      created_at: "se preserva si es válido"
+    admin:
+      enlace: "busca perfil por email; si no, el perfil rol='admin' con email IS NULL más antiguo; si no, crea uno nuevo con UUID v4"
+      efectos: "aprobado=1, suspendido_en=NULL, sesion_version+1; upsert credenciales(tipo='password', requiere_cambio=0)"
+    pins:
+      elegibles: "rol IN ('lider_celula','lider_red'), aprobado=1, suspendido_en IS NULL, sin credencial tipo='pin'"
+      formato: "6 dígitos, random_int, pin_valido"
+      visibilidad: "se muestran una sola vez en la respuesta final; no se guardan en disco ni en sesión"

@@ -1,0 +1,25 @@
+{
+  "name": "sistemas-celulas-ebenezer",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Red Ebenezer · Sistema de Control de Células v3 (HTML5/CSS3/JS estático + Supabase; sin build step)",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "instalar": "node scripts/instalar.mjs",
+    "servir": "node scripts/servir.mjs",
+    "test": "node --test tests/fechas.test.cjs tests/reportes-core.test.cjs tests/exportacion.test.cjs tests/errores.test.cjs",
+    "smoke": "node tests/smoke.mjs",
+    "sql": "node tests/sql-pglite.mjs",
+    "verificar": "node scripts/verificar.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "playwright-core": "^1.49.1"
+  }
+}

@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+    <meta name="description" content="Motor de reportes de células — Red Ebenezer, Iglesia de Dios en Casa.">
+    <title>Reporte de Células — Red Ebenezer</title>
+    <link rel="icon" type="image/png" href="img/logo-ebenezer.png">
+    <link rel="preload" href="vendor/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="vendor/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/reportes.css">
+    <link rel="stylesheet" href="css/rediseno.css">
+    <link rel="stylesheet" href="css/print.css">
+</head>
+<body>
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+    <header class="navbar no-print">
+        <div class="navbar__brand">
+            <img class="navbar__logo" src="img/logo-ebenezer.png" alt="Red Ebenezer" width="82" height="40">
+            <div class="navbar__titles">
+                <span class="navbar__title">RED EBENEZER</span>
+                <span class="navbar__subtitle" id="nav-celula-nombre" title="Iglesia de Dios en Casa | Líderes de Red: Mayvel Mora y Vanessa de Mora">Iglesia de Dios en Casa</span>
+            </div>
+        </div>
+        <nav class="navbar__nav" aria-label="Secciones">
+            <a class="navbar__link" href="admin.html">Panel</a>
+            <a class="navbar__link" href="reportes.html" aria-current="page">Reportes</a>
+        </nav>
+        <div class="navbar__user">
+            <span class="navbar__user-name" id="nav-user-name">Cargando…</span>
+            <button class="btn btn--outline-light btn--sm" type="button" id="btn-salir">Salir</button>
+        </div>
+    </header>
+
+    <main id="contenido" class="container" tabindex="-1">
+        <div id="modo-banner" class="mode-banner" role="status" aria-live="polite" hidden></div>
+        <div id="aviso-campos" class="alert alert--warning" role="status" hidden>
+            <span class="alert__icon" aria-hidden="true">!</span>
+            <div class="alert__body">
+                <p class="alert__text">Los campos ampliados no están disponibles en el esquema actual.</p>
+            </div>
+        </div>
+
+        <!-- ============ Cabecera del informe ============ -->
+        <header class="report-header" data-reveal>
+            <img class="report-header__logo" src="img/logo-ebenezer.png" alt="Red Ebenezer" width="106" height="52">
+            <div class="report-header__titles">
+                <p class="report-header__eyebrow">Iglesia de Dios en Casa</p>
+                <h1 class="report-header__title">Reporte de Células — Red Ebenezer</h1>
+                <p class="report-header__verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
+            </div>
+            <dl class="report-meta">
+                <div class="report-meta__item">
+                    <dt>Período</dt>
+                    <dd id="reporte-periodo"><span class="skeleton skeleton--text" aria-hidden="true"></span><span class="visually-hidden">Cargando período…</span></dd>
+                </div>
+                <div class="report-meta__item">
+                    <dt>Generado</dt>
+                    <dd id="reporte-generado"><span class="skeleton skeleton--text" aria-hidden="true"></span><span class="visually-hidden">Cargando fecha de generación…</span></dd>
+                </div>
+            </dl>
+        </header>
+
+        <div class="report-actions no-print" role="group" aria-label="Exportar informe">
+            <button type="button" class="btn btn--outline" id="btn-exportar-csv" data-accion="exportar-csv" disabled>Exportar CSV</button>
+            <button type="button" class="btn btn--outline" id="btn-exportar-excel" data-accion="exportar-excel" disabled>Exportar Excel</button>
+            <button type="button" class="btn btn--dark" id="btn-exportar-pdf" data-accion="exportar-pdf" disabled>Exportar PDF / Imprimir</button>
+        </div>
+
+        <!-- ============ Controles ============ -->
+        <section class="card no-print" id="seccion-controles" aria-labelledby="titulo-controles">
+            <header class="card__header">
+                <div>
+                    <h2 class="card__title" id="titulo-controles">Controles del informe</h2>
+                    <p class="card__subtitle">Elige el período y los filtros. El informe se recalcula contra la ventana anterior de igual duración.</p>
+                </div>
+            </header>
+            <div class="card__body">
+                <form class="filters-bar" id="form-filtros" novalidate>
+                    <div class="filter-field">
+                        <label class="form-label" for="periodo">Período</label>
+                        <select class="form-control" id="periodo" name="periodo">
+                            <option value="semana">Semanal</option>
+                            <option value="mes" selected>Mensual</option>
+                            <option value="anio">Anual</option>
+                            <option value="personalizado">Rango personalizado</option>
+                        </select>
+                    </div>
+                    <div class="filter-field" id="grupo-fecha-referencia">
+                        <label class="form-label" for="fecha_referencia">Fecha de referencia</label>
+                        <input class="form-control" id="fecha_referencia" name="fecha_referencia" type="date" min="2020-01-01" aria-describedby="fecha_referencia-error">
+                        <p class="form-error" id="fecha_referencia-error" hidden></p>
+                    </div>
+                    <div class="filter-field" id="grupo-desde" hidden>
+                        <label class="form-label" for="desde">Desde</label>
+                        <input class="form-control" id="desde" name="desde" type="date" min="2020-01-01" aria-describedby="desde-error" disabled>
+                        <p class="form-error" id="desde-error" hidden></p>
+                    </div>
+                    <div class="filter-field" id="grupo-hasta" hidden>
+                        <label class="form-label" for="hasta">Hasta</label>
+                        <input class="form-control" id="hasta" name="hasta" type="date" min="2020-01-01" aria-describedby="hasta-error" disabled>
+                        <p class="form-error" id="hasta-error" hidden></p>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="inicio_semana">Inicio de semana</label>
+                        <select class="form-control" id="inicio_semana" name="inicio_semana">
+                            <option value="lunes">Lunes</option>
+                            <option value="domingo">Domingo</option>
+                        </select>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="red">Red</label>
+                        <select class="form-control" id="red" name="red" aria-describedby="red-help" disabled>
+                            <option value="">Todas las redes</option>
+                        </select>
+                        <p class="form-help" id="red-help" hidden>Requiere migración 003</p>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="sector">Sector</label>
+                        <select class="form-control" id="sector" name="sector" aria-describedby="sector-help" disabled>
+                            <option value="">Todos los sectores</option>
+                        </select>
+                        <p class="form-help" id="sector-help" hidden>Requiere migración 003</p>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="celula">Célula</label>
+                        <select class="form-control" id="celula" name="celula">
+                            <option value="">Todas las células</option>
+                        </select>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="lider_id">Líder</label>
+                        <select class="form-control" id="lider_id" name="lider_id">
+                            <option value="">Todos los líderes</option>
+                        </select>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="categoria">Categoría</label>
+                        <select class="form-control" id="categoria" name="categoria">
+                            <option value="">Todas las categorías</option>
+                            <option value="Adultos">Adultos</option>
+                            <option value="Jóvenes">Jóvenes</option>
+                            <option value="Niños">Niños</option>
+                        </select>
+                    </div>
+                    <div class="filter-field">
+                        <label class="form-label" for="tipo">Tipo de célula</label>
+                        <select class="form-control" id="tipo" name="tipo">
+                            <option value="">Todos los tipos</option>
+                            <option value="Oración">Oración</option>
+                            <option value="Crecimiento">Crecimiento</option>
+                            <option value="Discipulado">Discipulado</option>
+                        </select>
+                    </div>
+                    <div class="filter-field filter-field--wide">
+                        <label class="form-label" for="q">Búsqueda</label>
+                        <input class="form-control" id="q" name="q" type="search" autocomplete="off" maxlength="120" placeholder="Buscar por líder, célula, ubicación u observación">
+                    </div>
+                    <div class="filter-actions">
+                        <button class="btn btn--primary" type="submit" id="btn-aplicar">Aplicar/Actualizar</button>
+                        <button class="btn btn--outline" type="button" id="btn-limpiar">Limpiar</button>
+                    </div>
+                </form>
+                <div class="filter-chips" id="filtros-activos" aria-live="polite" hidden></div>
+            </div>
+        </section>
+
+        <div id="alert-reportes" class="alert" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" hidden></div>
+
+        <!-- ============ KPIs ============ -->
+        <section class="section" id="seccion-kpis" aria-labelledby="titulo-kpis" data-reveal>
+            <h2 class="section-title" id="titulo-kpis">Indicadores del período</h2>
+            <div class="kpi-grid" id="kpi-grid" aria-busy="true">
+                <article class="kpi-card is-loading" id="kpi-celulas" data-kpi="celulas" aria-labelledby="kpi-celulas-label">
+                    <h3 class="kpi-card__label" id="kpi-celulas-label">Células</h3>
+                    <p class="kpi-card__value" id="kpi-celulas-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-celulas-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-celulas-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-asistentes" data-kpi="asistentes" aria-labelledby="kpi-asistentes-label">
+                    <h3 class="kpi-card__label" id="kpi-asistentes-label">Asistentes</h3>
+                    <p class="kpi-card__value" id="kpi-asistentes-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-asistentes-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-asistentes-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-promedio_asistentes" data-kpi="promedio_asistentes" aria-labelledby="kpi-promedio_asistentes-label">
+                    <h3 class="kpi-card__label" id="kpi-promedio_asistentes-label">Promedio por célula</h3>
+                    <p class="kpi-card__value" id="kpi-promedio_asistentes-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-promedio_asistentes-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-promedio_asistentes-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-visitantes" data-kpi="visitantes" aria-labelledby="kpi-visitantes-label">
+                    <h3 class="kpi-card__label" id="kpi-visitantes-label">Visitantes</h3>
+                    <p class="kpi-card__value" id="kpi-visitantes-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-visitantes-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-visitantes-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-miembros_nuevos" data-kpi="miembros_nuevos" aria-labelledby="kpi-miembros_nuevos-label">
+                    <h3 class="kpi-card__label" id="kpi-miembros_nuevos-label">Miembros nuevos</h3>
+                    <p class="kpi-card__value" id="kpi-miembros_nuevos-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-miembros_nuevos-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-miembros_nuevos-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-ofrenda" data-kpi="ofrenda" aria-labelledby="kpi-ofrenda-label">
+                    <h3 class="kpi-card__label" id="kpi-ofrenda-label">Ofrenda</h3>
+                    <p class="kpi-card__value" id="kpi-ofrenda-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-ofrenda-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-ofrenda-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-lideres_activos" data-kpi="lideres_activos" aria-labelledby="kpi-lideres_activos-label">
+                    <h3 class="kpi-card__label" id="kpi-lideres_activos-label">Líderes activos</h3>
+                    <p class="kpi-card__value" id="kpi-lideres_activos-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-lideres_activos-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-lideres_activos-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card is-loading" id="kpi-lideres_inactivos" data-kpi="lideres_inactivos" aria-labelledby="kpi-lideres_inactivos-label">
+                    <h3 class="kpi-card__label" id="kpi-lideres_inactivos-label">Líderes inactivos</h3>
+                    <p class="kpi-card__value" id="kpi-lideres_inactivos-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-lideres_inactivos-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-lideres_inactivos-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+            </div>
+            <div class="segment-grid" id="segmentos" aria-label="Distribución de asistentes por segmento">
+                <article class="kpi-card kpi-card--segment is-loading" id="kpi-hombres" data-kpi="hombres" aria-labelledby="kpi-hombres-label">
+                    <h3 class="kpi-card__label" id="kpi-hombres-label">Hombres</h3>
+                    <p class="kpi-card__value" id="kpi-hombres-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-hombres-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-hombres-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card kpi-card--segment is-loading" id="kpi-mujeres" data-kpi="mujeres" aria-labelledby="kpi-mujeres-label">
+                    <h3 class="kpi-card__label" id="kpi-mujeres-label">Mujeres</h3>
+                    <p class="kpi-card__value" id="kpi-mujeres-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-mujeres-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-mujeres-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card kpi-card--segment is-loading" id="kpi-jovenes" data-kpi="jovenes" aria-labelledby="kpi-jovenes-label">
+                    <h3 class="kpi-card__label" id="kpi-jovenes-label">Jóvenes</h3>
+                    <p class="kpi-card__value" id="kpi-jovenes-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-jovenes-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-jovenes-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card kpi-card--segment is-loading" id="kpi-jovencitas" data-kpi="jovencitas" aria-labelledby="kpi-jovencitas-label">
+                    <h3 class="kpi-card__label" id="kpi-jovencitas-label">Jovencitas</h3>
+                    <p class="kpi-card__value" id="kpi-jovencitas-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-jovencitas-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-jovencitas-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+                <article class="kpi-card kpi-card--segment is-loading" id="kpi-ninos" data-kpi="ninos" aria-labelledby="kpi-ninos-label">
+                    <h3 class="kpi-card__label" id="kpi-ninos-label">Niños</h3>
+                    <p class="kpi-card__value" id="kpi-ninos-valor"><span class="skeleton skeleton--number" aria-hidden="true"></span></p>
+                    <p class="kpi-card__trend" id="kpi-ninos-tendencia"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                    <p class="kpi-card__comparison" id="kpi-ninos-anterior"><span class="skeleton skeleton--text" aria-hidden="true"></span></p>
+                </article>
+            </div>
+        </section>
+
+        <!-- ============ Gráficos ============ -->
+        <section class="section" id="seccion-graficos" aria-labelledby="titulo-graficos" data-reveal>
+            <h2 class="section-title" id="titulo-graficos">Evolución y distribución</h2>
+            <div class="charts-grid">
+                <article class="card chart-card chart-card--wide">
+                    <header class="chart-card__header">
+                        <div>
+                            <h3 class="chart-card__title">Serie temporal</h3>
+                            <p class="chart-card__subtitle" id="subtitulo-serie">Asistentes y células por período</p>
+                        </div>
+                        <span class="badge badge--neutral" id="badge-granularidad">—</span>
+                    </header>
+                    <div class="chart-wrapper">
+                        <canvas id="grafico-serie" role="img" aria-label="Serie temporal de asistentes y células" hidden></canvas>
+                        <div class="chart-empty" hidden>Sin datos en el período</div>
+                        <div class="skeleton skeleton--chart chart-skeleton" aria-hidden="true" hidden></div>
+                    </div>
+                    <details class="chart-data" id="datos-serie">
+                        <summary>Ver datos del gráfico</summary>
+                        <div class="table-responsive">
+                            <table class="data-table" id="tabla-datos-serie"><caption class="visually-hidden">Datos de la serie temporal</caption><thead></thead><tbody></tbody></table>
+                        </div>
+                    </details>
+                </article>
+                <article class="card chart-card">
+                    <header class="chart-card__header">
+                        <div>
+                            <h3 class="chart-card__title">Asistentes por categoría</h3>
+                            <p class="chart-card__subtitle">Total de asistentes según la categoría de la célula</p>
+                        </div>
+                    </header>
+                    <div class="chart-wrapper">
+                        <canvas id="grafico-categoria" role="img" aria-label="Asistentes por categoría" hidden></canvas>
+                        <div class="chart-empty" hidden>Sin datos en el período</div>
+                        <div class="skeleton skeleton--chart chart-skeleton" aria-hidden="true" hidden></div>
+                    </div>
+                    <details class="chart-data" id="datos-categoria">
+                        <summary>Ver datos del gráfico</summary>
+                        <div class="table-responsive">
+                            <table class="data-table" id="tabla-datos-categoria"><caption class="visually-hidden">Datos de asistentes por categoría</caption><thead></thead><tbody></tbody></table>
+                        </div>
+                    </details>
+                </article>
+                <article class="card chart-card">
+                    <header class="chart-card__header">
+                        <div>
+                            <h3 class="chart-card__title">Células por tipo</h3>
+                            <p class="chart-card__subtitle">Cantidad de células reportadas según su tipo</p>
+                        </div>
+                    </header>
+                    <div class="chart-wrapper">
+                        <canvas id="grafico-tipo" role="img" aria-label="Células por tipo" hidden></canvas>
+                        <div class="chart-empty" hidden>Sin datos en el período</div>
+                        <div class="skeleton skeleton--chart chart-skeleton" aria-hidden="true" hidden></div>
+                    </div>
+                    <details class="chart-data" id="datos-tipo">
+                        <summary>Ver datos del gráfico</summary>
+                        <div class="table-responsive">
+                            <table class="data-table" id="tabla-datos-tipo"><caption class="visually-hidden">Datos de células por tipo</caption><thead></thead><tbody></tbody></table>
+                        </div>
+                    </details>
+                </article>
+                <article class="card chart-card">
+                    <header class="chart-card__header">
+                        <div>
+                            <h3 class="chart-card__title">Distribución por segmento</h3>
+                            <p class="chart-card__subtitle">Asistentes por grupo de edad y sexo</p>
+                        </div>
+                    </header>
+                    <div class="chart-wrapper">
+                        <canvas id="grafico-segmentos" role="img" aria-label="Distribución de asistentes por segmento" hidden></canvas>
+                        <div class="chart-empty" hidden>Sin datos en el período</div>
+                        <div class="skeleton skeleton--chart chart-skeleton" aria-hidden="true" hidden></div>
+                    </div>
+                    <details class="chart-data" id="datos-segmentos">
+                        <summary>Ver datos del gráfico</summary>
+                        <div class="table-responsive">
+                            <table class="data-table" id="tabla-datos-segmentos"><caption class="visually-hidden">Datos de distribución por segmento</caption><thead></thead><tbody></tbody></table>
+                        </div>
+                    </details>
+                </article>
+            </div>
+        </section>
+
+        <!-- ============ Alertas de inactividad ============ -->
+        <section class="section" id="seccion-alertas" aria-labelledby="titulo-alertas" data-reveal>
+            <h2 class="section-title" id="titulo-alertas">Alertas de inactividad</h2>
+            <p class="section-intro">Se considera inactivo al líder activo sin reportes en los últimos 30 días (hasta el fin del período).</p>
+            <div class="card card--flush">
+                <div class="table-responsive" role="region" aria-label="Líderes inactivos en la ventana de 30 días" tabindex="0">
+                    <table class="data-table data-table--cards-lg" id="tabla-inactivos">
+                        <caption class="data-table__caption">Líderes inactivos en la ventana de 30 días</caption>
+                        <thead></thead>
+                        <tbody id="tbody-inactivos"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ Tablas de desglose ============ -->
+        <section class="section" id="seccion-tablas" aria-labelledby="titulo-tablas" data-reveal>
+            <h2 class="section-title" id="titulo-tablas">Desglose del período</h2>
+
+            <h3 class="subsection-title" id="subtitulo-por-periodo">Por período</h3>
+            <div class="card card--flush">
+                <div class="table-responsive" role="region" aria-label="Serie por período" tabindex="0">
+                    <table class="data-table data-table--cards-lg" id="tabla-por-periodo" aria-labelledby="subtitulo-por-periodo">
+                        <caption class="data-table__caption">Serie por período</caption>
+                        <thead></thead>
+                        <tbody id="tbody-por-periodo"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <h3 class="subsection-title" id="subtitulo-por-lider">Por líder</h3>
+            <div class="card card--flush">
+                <div class="table-responsive" role="region" aria-label="Desglose por líder" tabindex="0">
+                    <table class="data-table data-table--cards-lg" id="tabla-por-lider" aria-labelledby="subtitulo-por-lider">
+                        <caption class="data-table__caption">Desglose por líder</caption>
+                        <thead></thead>
+                        <tbody id="tbody-por-lider"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="two-col-tables">
+                <div>
+                    <h3 class="subsection-title" id="subtitulo-por-celula">Por célula</h3>
+                    <div class="card card--flush">
+                        <div class="table-responsive" role="region" aria-label="Desglose por célula" tabindex="0">
+                            <table class="data-table data-table--cards" id="tabla-por-celula" aria-labelledby="subtitulo-por-celula">
+                                <caption class="data-table__caption">Desglose por célula</caption>
+                                <thead></thead>
+                                <tbody id="tbody-por-celula"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <h3 class="subsection-title" id="subtitulo-por-categoria">Por categoría</h3>
+                    <div class="card card--flush">
+                        <div class="table-responsive" role="region" aria-label="Desglose por categoría" tabindex="0">
+                            <table class="data-table data-table--cards" id="tabla-por-categoria" aria-labelledby="subtitulo-por-categoria">
+                                <caption class="data-table__caption">Desglose por categoría</caption>
+                                <thead></thead>
+                                <tbody id="tbody-por-categoria"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <h3 class="subsection-title" id="subtitulo-por-tipo">Por tipo de célula</h3>
+            <div class="card card--flush">
+                <div class="table-responsive" role="region" aria-label="Desglose por tipo de célula" tabindex="0">
+                    <table class="data-table data-table--cards" id="tabla-por-tipo" aria-labelledby="subtitulo-por-tipo">
+                        <caption class="data-table__caption">Desglose por tipo de célula</caption>
+                        <thead></thead>
+                        <tbody id="tbody-por-tipo"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="section-heading-row">
+                <h3 class="subsection-title" id="subtitulo-detalle">Detalle de reportes</h3>
+                <span class="table-toolbar__meta" id="contador-detalle" aria-live="polite">—</span>
+            </div>
+            <div class="card card--flush">
+                <div class="table-responsive" role="region" aria-label="Detalle de reportes del período" tabindex="0">
+                    <table class="data-table data-table--cards-lg" id="tabla-detalle" tabindex="-1" aria-labelledby="subtitulo-detalle">
+                        <caption class="data-table__caption">Detalle de reportes del período</caption>
+                        <thead></thead>
+                        <tbody id="tbody-detalle"></tbody>
+                    </table>
+                </div>
+            </div>
+            <nav class="pagination" id="paginacion-detalle" aria-label="Paginación del detalle" hidden></nav>
+        </section>
+
+        <!-- ============ Bloque de impresión (solo @media print) ============ -->
+        <section class="print-only" id="print-informe" aria-hidden="true">
+            <header class="print-header">
+                <img class="print-logo" src="img/logo-ebenezer.png" alt="Red Ebenezer">
+                <div class="print-header-text">
+                    <p class="print-title">IGLESIA DE DIOS EN CASA — RED EBENEZER</p>
+                    <p class="print-verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
+                    <p class="print-subtitle"><strong>Informe Estadístico de Células</strong> | Líderes de Red: Mayvel Mora y Vanessa de Mora</p>
+                    <p id="print-periodo-texto" class="print-periodo"></p>
+                    <p id="print-generado" class="print-generado"></p>
+                </div>
+            </header>
+            <p id="print-filtros" class="print-filters"></p>
+            <div class="print-kpis" id="print-kpis"></div>
+            <div class="print-charts-row">
+                <div class="print-chart-box"><img id="print-img-serie" class="print-chart-img" alt="Serie temporal de asistentes y células"></div>
+                <div class="print-chart-box"><img id="print-img-categoria" class="print-chart-img" alt="Asistentes por categoría"></div>
+                <div class="print-chart-box"><img id="print-img-tipo" class="print-chart-img" alt="Células por tipo"></div>
+                <div class="print-chart-box"><img id="print-img-segmentos" class="print-chart-img" alt="Distribución por segmento"></div>
+            </div>
+            <h2 class="print-section-title">Alertas de inactividad (30 días)</h2>
+            <table class="print-table" id="print-tabla-inactivos"><thead></thead><tbody></tbody></table>
+            <h2 class="print-section-title">Serie por período</h2>
+            <table class="print-table" id="print-tabla-por-periodo"><thead></thead><tbody></tbody></table>
+            <h2 class="print-section-title">Desglose por líder</h2>
+            <table class="print-table" id="print-tabla-por-lider"><thead></thead><tbody></tbody></table>
+            <h2 class="print-section-title">Desglose por célula</h2>
+            <table class="print-table" id="print-tabla-por-celula"><thead></thead><tbody></tbody></table>
+            <h2 class="print-section-title">Desglose por categoría</h2>
+            <table class="print-table" id="print-tabla-por-categoria"><thead></thead><tbody></tbody></table>
+            <h2 class="print-section-title">Desglose por tipo de célula</h2>
+            <table class="print-table" id="print-tabla-por-tipo"><thead></thead><tbody></tbody></table>
+            <h2 class="print-section-title">Detalle de reportes</h2>
+            <table class="print-table" id="print-tabla-detalle"><thead></thead><tbody></tbody></table>
+            <div class="print-signatures">
+                <div class="signature-box"><strong>Mayvel Mora y Vanessa de Mora</strong><br>Líderes de Red Ebenezer</div>
+                <div class="signature-box"><strong>Pastor Principal</strong><br>Iglesia de Dios en Casa</div>
+            </div>
+        </section>
+
+        <footer class="app-footer no-print">
+            <span>Red Ebenezer · Iglesia de Dios en Casa</span>
+            <span class="mode-pill" id="mode-pill">Modo</span>
+        </footer>
+    </main>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+    <script src="vendor/supabase-js/supabase.min.js"></script>
+    <script src="vendor/chart.js/chart.umd.min.js"></script>
+    <script src="js/supabase-config.js"></script>
+    <script src="js/errores.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/fechas.js"></script>
+    <script src="js/reportes-core.js"></script>
+    <script src="js/exportacion.js"></script>
+    <script src="js/informe-ui.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/api-php.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/reportes.js"></script>
+</body>
+</html>

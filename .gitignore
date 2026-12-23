@@ -1,0 +1,15 @@
+# Dependencias del instalador y de las pruebas (no se versionan)
+node_modules/
+
+# Lock local del instalador (sin secretos, pero específico de cada despliegue)
+instalar.lock.json
+
+# Variables de entorno con credenciales (nunca versionar)
+.env
+.env.*
+!.env.example
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+*.log

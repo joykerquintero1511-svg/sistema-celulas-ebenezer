@@ -3,94 +3,114 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+    <meta name="description" content="Acceso al sistema de control de células de la Red Ebenezer — Iglesia de Dios en Casa.">
     <title>Acceso | Red Ebenezer - Iglesia de Dios en Casa</title>
+    <link rel="icon" type="image/png" href="img/logo-ebenezer.png">
+    <link rel="preload" href="vendor/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="vendor/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="css/styles.css">
-    <style>
-        .auth-link {
-            text-align: center;
-            margin-top: 1.25rem;
-            font-size: 0.9rem;
-            color: #d6d3d1;
-        }
-        .auth-link a,
-        .admin-toggle-btn {
-            color: var(--bronze);
-            font-weight: 700;
-            text-decoration: none;
-            background: none;
-            border: none;
-            cursor: pointer;
-            font-size: inherit;
-            font-family: inherit;
-        }
-        .auth-link a:hover,
-        .admin-toggle-btn:hover {
-            text-decoration: underline;
-        }
-        .admin-divider {
-            border-top: 1px solid #332d26;
-            margin-top: 1.25rem;
-            padding-top: 1rem;
-            text-align: center;
-        }
-        #admin-login-box {
-            display: none;
-            margin-top: 1rem;
-            text-align: left;
-            background: #141210;
-            padding: 1rem;
-            border-radius: 10px;
-            border: 1px solid #3f3830;
-        }
-    </style>
+    <link rel="stylesheet" href="css/rediseno.css">
 </head>
-<body>
-    <div class="login-container">
-        <div class="login-card">
-            <div class="login-header">
-                <img src="img/logo-ebenezer.png" alt="Logo Red Ebenezer" class="login-logo">
-                <p class="verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
-                <h1>Reporte de Células</h1>
+<body class="auth-body">
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <main id="contenido" class="auth-shell" tabindex="-1">
+        <aside class="auth-showcase" aria-label="Red Ebenezer">
+            <div class="auth-showcase__top">
+                <img class="auth-showcase__logo" src="img/logo-ebenezer.png" alt="Red Ebenezer — Iglesia de Dios en Casa" width="250" height="123">
+                <p class="auth-showcase__kicker">Red Ebenezer · Iglesia de Dios en Casa</p>
+                <p class="auth-showcase__verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
+                <p class="auth-showcase__headline">El pulso de cada célula, en un solo lugar.</p>
+                <p class="auth-showcase__lead">Una plataforma clara para acompañar, medir y celebrar lo que Dios está haciendo en cada casa.</p>
             </div>
+            <ul class="auth-features">
+                <li>
+                    <span class="auth-features__num">01</span>
+                    <div><strong>Asistencia por segmento</strong><span>Hombres, mujeres, jóvenes, jovencitas y niños.</span></div>
+                </li>
+                <li>
+                    <span class="auth-features__num">02</span>
+                    <div><strong>Reportes comparativos</strong><span>Semana, mes y año contra el período anterior.</span></div>
+                </li>
+                <li>
+                    <span class="auth-features__num">03</span>
+                    <div><strong>Liderazgo bajo control</strong><span>Altas, permisos, PIN y alertas de inactividad.</span></div>
+                </li>
+            </ul>
+        </aside>
 
-            <div id="auth-msg" class="alert"></div>
+        <div class="login-card">
+            <header class="login-header" data-reveal>
+                <img src="img/logo-ebenezer.png" alt="Red Ebenezer — Iglesia de Dios en Casa" class="login-logo" width="140" height="69">
+                <p class="verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
+                <h1 class="login-title">Reporte de Células</h1>
+            </header>
 
-            <!-- Acceso normal para Líderes Celulares (solo teléfono) -->
-            <form id="login-form">
+            <div id="modo-banner" class="mode-banner" role="status" aria-live="polite" hidden></div>
+            <div id="auth-msg" class="alert" role="alert" aria-atomic="true" tabindex="-1" hidden></div>
+
+            <h2 class="form-title">Acceso de líderes</h2>
+            <form id="login-form" novalidate aria-busy="true">
                 <div class="form-group">
-                    <label for="telefono">Número de Teléfono</label>
-                    <input type="tel" id="telefono" class="form-control" placeholder="Ej: 04121234567" required>
+                    <label class="form-label" for="telefono">Número de teléfono</label>
+                    <input class="form-control" id="telefono" name="telefono" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="Ej.: 0412-1234567" aria-describedby="telefono-help telefono-error" required>
+                    <p class="form-help" id="telefono-help">Ej.: 0412-1234567. Se guarda sin espacios, guiones ni paréntesis.</p>
+                    <p class="form-error" id="telefono-error" hidden></p>
                 </div>
-
-                <button type="submit" id="btn-login" class="btn btn-primary btn-block">Ingresar al Sistema</button>
+                <div class="form-group" id="grupo-pin" hidden>
+                    <label class="form-label" for="pin">PIN</label>
+                    <input class="form-control form-control--pin" id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]{4,8}" placeholder="••••" aria-describedby="pin-help pin-error" disabled>
+                    <p class="form-help" id="pin-help">PIN de 4 a 8 dígitos.</p>
+                    <p class="form-error" id="pin-error" hidden></p>
+                </div>
+                <button class="btn btn--primary btn--lg btn--block" type="submit" id="btn-login" disabled>
+                    <span class="btn__label">Ingresar al Sistema</span>
+                    <span class="btn__spinner" aria-hidden="true"></span>
+                </button>
             </form>
 
-            <div class="auth-link">
-                ¿Tienes una célula y aún no tienes cuenta?<br>
-                <a href="registro.html">Regístrate aquí</a>
-            </div>
+            <p class="auth-link">¿Tienes una célula y aún no tienes cuenta? <a href="registro.html">Regístrate aquí</a></p>
 
-            <!-- Acceso exclusivo para Administración -->
-            <div class="admin-divider">
-                <button type="button" class="admin-toggle-btn" onclick="toggleAdminLogin()">
-                    Acceso al Panel Administrativo
+            <div class="auth-divider">
+                <button type="button" class="auth-toggle" id="admin-toggle" aria-expanded="false" aria-controls="admin-login-box">
+                    <span>Acceso al Panel Administrativo</span>
+                    <span class="auth-toggle__chevron" aria-hidden="true">▾</span>
                 </button>
-
-                <form id="admin-login-form">
-                    <div id="admin-login-box">
-                        <div class="form-group" style="margin-bottom:0.75rem;">
-                            <label for="admin-password">Clave de Administración</label>
-                            <input type="password" id="admin-password" class="form-control" placeholder="Ingresa la clave administrativa" required>
+                <div id="admin-login-box" class="auth-panel" hidden>
+                    <form id="admin-login-form" novalidate aria-busy="true">
+                        <div class="form-group" id="grupo-admin-email" hidden>
+                            <label class="form-label" for="admin-email">Correo electrónico</label>
+                            <input class="form-control" id="admin-email" name="admin-email" type="email" autocomplete="username" maxlength="254" placeholder="admin@ejemplo.com" aria-describedby="admin-email-error" disabled>
+                            <p class="form-error" id="admin-email-error" hidden></p>
                         </div>
-                        <button type="submit" class="btn btn-primary btn-block">Entrar al Panel Admin</button>
-                    </div>
-                </form>
+                        <div class="form-group">
+                            <label class="form-label" for="admin-password" id="admin-password-label">Contraseña</label>
+                            <input class="form-control form-control--mono" id="admin-password" name="admin-password" type="password" autocomplete="current-password" maxlength="128" placeholder="Tu contraseña" aria-describedby="admin-password-help admin-password-error">
+                            <p class="form-help" id="admin-password-help">Contraseña de tu cuenta de administración.</p>
+                            <p class="form-error" id="admin-password-error" hidden></p>
+                        </div>
+                        <p class="inline-msg inline-msg--warning" id="admin-compat-aviso" hidden></p>
+                        <button class="btn btn--primary btn--block" type="submit" id="btn-admin-login" disabled>
+                            <span class="btn__label">Entrar al Panel Admin</span>
+                            <span class="btn__spinner" aria-hidden="true"></span>
+                        </button>
+                    </form>
+                </div>
             </div>
-        </div>
-    </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+            <footer class="auth-footer">
+                <span class="mode-pill" id="mode-pill">Detectando modo…</span>
+            </footer>
+        </div>
+    </main>
+
+    <script src="vendor/supabase-js/supabase.min.js"></script>
     <script src="js/supabase-config.js"></script>
+    <script src="js/errores.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/fechas.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/api-php.js"></script>
     <script src="js/auth.js"></script>
 </body>
 </html>

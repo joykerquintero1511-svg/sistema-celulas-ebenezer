@@ -3,72 +3,97 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+    <meta name="description" content="Solicitud de registro de líder de célula — Red Ebenezer, Iglesia de Dios en Casa.">
     <title>Registro de Líder | Red Ebenezer - Iglesia de Dios en Casa</title>
+    <link rel="icon" type="image/png" href="img/logo-ebenezer.png">
+    <link rel="preload" href="vendor/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="vendor/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="css/styles.css">
-    <style>
-        .login-card select.form-control {
-            background-color: #141210;
-            border-color: #3f3830;
-            color: #ffffff;
-        }
-        .auth-link {
-            text-align: center;
-            margin-top: 1.25rem;
-            font-size: 0.9rem;
-            color: #d6d3d1;
-        }
-        .auth-link a {
-            color: var(--bronze);
-            font-weight: 700;
-            text-decoration: none;
-        }
-        .auth-link a:hover {
-            text-decoration: underline;
-        }
-    </style>
+    <link rel="stylesheet" href="css/rediseno.css">
 </head>
-<body>
-    <div class="login-container">
-        <div class="login-card">
-            <div class="login-header">
-                <img src="img/logo-ebenezer.png" alt="Logo Red Ebenezer" class="login-logo">
-                <p class="verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
-                <h1>Solicitud de Registro</h1>
+<body class="auth-body">
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <main id="contenido" class="auth-shell" tabindex="-1">
+        <aside class="auth-showcase" aria-label="Red Ebenezer">
+            <div class="auth-showcase__top">
+                <img class="auth-showcase__logo" src="img/logo-ebenezer.png" alt="Red Ebenezer — Iglesia de Dios en Casa" width="250" height="123">
+                <p class="auth-showcase__kicker">Red Ebenezer · Iglesia de Dios en Casa</p>
+                <p class="auth-showcase__verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
+                <p class="auth-showcase__headline">Da el primer paso para servir.</p>
+                <p class="auth-showcase__lead">Completa tu solicitud y la administración de la red te acompañará en la activación de tu célula.</p>
             </div>
+            <ul class="auth-features">
+                <li>
+                    <span class="auth-features__num">01</span>
+                    <div><strong>Registro en minutos</strong><span>Solo necesitas tu nombre, teléfono y categoría de célula.</span></div>
+                </li>
+                <li>
+                    <span class="auth-features__num">02</span>
+                    <div><strong>Aprobación acompañada</strong><span>La administración revisa y activa tu acceso.</span></div>
+                </li>
+                <li>
+                    <span class="auth-features__num">03</span>
+                    <div><strong>Acceso con PIN</strong><span>Tu cuenta queda protegida con un PIN personal.</span></div>
+                </li>
+            </ul>
+        </aside>
 
-            <div id="auth-msg" class="alert"></div>
+        <div class="login-card">
+            <header class="login-header" data-reveal>
+                <img src="img/logo-ebenezer.png" alt="Red Ebenezer — Iglesia de Dios en Casa" class="login-logo" width="140" height="69">
+                <p class="verse">“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12</p>
+                <h1 class="login-title">Solicitud de Registro</h1>
+            </header>
 
-            <form id="registro-form">
+            <div id="modo-banner" class="mode-banner" role="status" aria-live="polite" hidden></div>
+            <div id="auth-msg" class="alert" role="alert" aria-atomic="true" tabindex="-1" hidden></div>
+
+            <form id="registro-form" novalidate aria-busy="true">
                 <div class="form-group">
-                    <label for="reg-nombre">Nombre y Apellido</label>
-                    <input type="text" id="reg-nombre" class="form-control" placeholder="Ej: Carlos Pérez" required>
+                    <label class="form-label" for="reg-nombre">Nombre y apellido</label>
+                    <input class="form-control" id="reg-nombre" name="reg-nombre" type="text" autocomplete="name" maxlength="120" minlength="3" placeholder="Ej.: Carlos Pérez" aria-describedby="reg-nombre-help reg-nombre-error" required>
+                    <p class="form-help" id="reg-nombre-help">Entre 3 y 120 caracteres.</p>
+                    <p class="form-error" id="reg-nombre-error" hidden></p>
                 </div>
-
                 <div class="form-group">
-                    <label for="reg-telefono">Número de Teléfono</label>
-                    <input type="tel" id="reg-telefono" class="form-control" placeholder="Ej: 04121234567" required>
+                    <label class="form-label" for="reg-telefono">Número de teléfono</label>
+                    <input class="form-control" id="reg-telefono" name="reg-telefono" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="Ej.: 0412-1234567" aria-describedby="reg-telefono-help reg-telefono-error" required>
+                    <p class="form-help" id="reg-telefono-help">Se guarda sin espacios, guiones ni paréntesis.</p>
+                    <p class="form-error" id="reg-telefono-error" hidden></p>
                 </div>
-
                 <div class="form-group">
-                    <label for="reg-categoria">Categoría Principal de tu Célula</label>
-                    <select id="reg-categoria" class="form-control" required>
+                    <label class="form-label" for="reg-categoria">Categoría principal de tu célula</label>
+                    <select class="form-control" id="reg-categoria" name="reg-categoria" aria-describedby="reg-categoria-error" required>
+                        <option value="">Selecciona…</option>
                         <option value="Adultos">Adultos</option>
                         <option value="Jóvenes">Jóvenes</option>
                         <option value="Niños">Niños</option>
                     </select>
+                    <p class="form-error" id="reg-categoria-error" hidden></p>
                 </div>
-
-                <button type="submit" id="btn-registro" class="btn btn-primary btn-block">Enviar Solicitud</button>
+                <p class="inline-msg inline-msg--info" id="registro-nota">Tu solicitud quedará pendiente de aprobación por la administración.</p>
+                <button class="btn btn--primary btn--lg btn--block" type="submit" id="btn-registro" disabled>
+                    <span class="btn__label">Enviar Solicitud</span>
+                    <span class="btn__spinner" aria-hidden="true"></span>
+                </button>
             </form>
 
-            <div class="auth-link">
-                ¿Ya tienes cuenta? <a href="index.html">Ingresa con tu teléfono aquí</a>
-            </div>
-        </div>
-    </div>
+            <p class="auth-link">¿Ya tienes cuenta? <a href="index.html">Inicia sesión aquí</a></p>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+            <footer class="auth-footer">
+                <span class="mode-pill" id="mode-pill">Detectando modo…</span>
+            </footer>
+        </div>
+    </main>
+
+    <script src="vendor/supabase-js/supabase.min.js"></script>
     <script src="js/supabase-config.js"></script>
+    <script src="js/errores.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/fechas.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/api-php.js"></script>
     <script src="js/auth.js"></script>
 </body>
 </html>

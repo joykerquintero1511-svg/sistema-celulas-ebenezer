@@ -3,163 +3,302 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+    <meta name="description" content="Panel del líder celular — Red Ebenezer, Iglesia de Dios en Casa.">
     <title>Panel Líder Celular | Red Ebenezer</title>
+    <link rel="icon" type="image/png" href="img/logo-ebenezer.png">
+    <link rel="preload" href="vendor/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="vendor/fonts/sora-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/rediseno.css">
 </head>
 <body>
-    <nav class="navbar">
-        <div class="navbar-brand">
-            <img src="img/logo-ebenezer.png" alt="Red Ebenezer">
-            <div>
-                <h2>RED EBENEZER</h2>
-                <span id="nav-celula-nombre">Iglesia de Dios en Casa</span>
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+    <header class="navbar">
+        <div class="navbar__brand">
+            <img class="navbar__logo" src="img/logo-ebenezer.png" alt="Red Ebenezer" width="82" height="40">
+            <div class="navbar__titles">
+                <span class="navbar__title">RED EBENEZER</span>
+                <span class="navbar__subtitle" id="nav-celula-nombre" title="Iglesia de Dios en Casa">Iglesia de Dios en Casa</span>
             </div>
         </div>
-        <div class="navbar-user">
-            <span id="nav-user-name">Cargando...</span>
-            <button type="button" onclick="cerrarSesion()" class="btn btn-outline">Salir</button>
+        <div class="navbar__user">
+            <span class="navbar__user-name" id="nav-user-name">Cargando…</span>
+            <button class="btn btn--outline-light btn--sm" type="button" id="btn-salir">Salir</button>
         </div>
-    </nav>
+    </header>
 
-    <div class="container">
-        <!-- Formulario de Reporte -->
-        <div class="card">
-            <div class="card-title">
-                <span>Nuevo Reporte de Célula</span>
+    <main id="contenido" class="container" tabindex="-1">
+        <div id="modo-banner" class="mode-banner" role="status" aria-live="polite" hidden></div>
+
+        <div id="pin-banner" class="alert alert--warning" role="status" aria-live="polite" hidden>
+            <span class="alert__icon" aria-hidden="true">!</span>
+            <div class="alert__body">
+                <p class="alert__text">Debes cambiar tu PIN antes de continuar. Usa el formulario de cambio de PIN.</p>
             </div>
+        </div>
 
-            <div id="alert-box" class="alert"></div>
+        <header class="page-header page-header--lider" data-reveal>
+            <div class="page-header__text">
+                <p class="page-header__eyebrow">Panel del líder</p>
+                <h1 class="page-header__title">Tu célula, en orden.</h1>
+                <p class="page-header__subtitle">Registra la reunión de esta semana y consulta tu historial en un solo lugar.</p>
+            </div>
+        </header>
 
-            <form id="reporte-form">
-                <div class="filters-bar">
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="fecha_reunion">Fecha de la Célula</label>
-                        <input type="date" id="fecha_reunion" class="form-control" required>
+        <!-- ============ Nuevo reporte de célula ============ -->
+        <section class="card" id="seccion-reporte" aria-labelledby="titulo-nuevo-reporte" data-reveal>
+            <header class="card__header">
+                <div>
+                    <h2 class="card__title" id="titulo-nuevo-reporte">Nuevo reporte de célula</h2>
+                    <p class="card__subtitle">Registra la reunión de tu célula. Los campos marcados con * son obligatorios.</p>
+                </div>
+            </header>
+
+            <div id="alert-box" class="alert" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" hidden></div>
+
+            <form id="reporte-form" class="card__body" novalidate>
+                <div class="form-grid form-grid--3">
+                    <div class="form-group">
+                        <label class="form-label" for="fecha_reunion">Fecha de la reunión <span class="form-label__required" aria-hidden="true">*</span></label>
+                        <input class="form-control" id="fecha_reunion" name="fecha_reunion" type="date" min="2020-01-01" aria-describedby="fecha_reunion-error" required>
+                        <p class="form-error" id="fecha_reunion-error" hidden></p>
                     </div>
-
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="categoria_celula">Categoría (Población)</label>
-                        <select id="categoria_celula" class="form-control" required>
+                    <div class="form-group">
+                        <label class="form-label" for="categoria_celula">Categoría de la célula <span class="form-label__required" aria-hidden="true">*</span></label>
+                        <select class="form-control" id="categoria_celula" name="categoria_celula" aria-describedby="categoria_celula-error" required>
+                            <option value="">Selecciona…</option>
                             <option value="Adultos">Adultos</option>
                             <option value="Jóvenes">Jóvenes</option>
                             <option value="Niños">Niños</option>
                         </select>
+                        <p class="form-error" id="categoria_celula-error" hidden></p>
                     </div>
-
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="tipo_celula">Tipo de Célula</label>
-                        <select id="tipo_celula" class="form-control" required>
-                            <option value="Oración">Célula de Oración</option>
-                            <option value="Crecimiento">Célula de Crecimiento</option>
-                            <option value="Discipulado">Célula de Discipulado</option>
+                    <div class="form-group">
+                        <label class="form-label" for="tipo_celula">Tipo de célula <span class="form-label__required" aria-hidden="true">*</span></label>
+                        <select class="form-control" id="tipo_celula" name="tipo_celula" aria-describedby="tipo_celula-error" required>
+                            <option value="">Selecciona…</option>
+                            <option value="Oración">Oración</option>
+                            <option value="Crecimiento">Crecimiento</option>
+                            <option value="Discipulado">Discipulado</option>
                         </select>
+                        <p class="form-error" id="tipo_celula-error" hidden></p>
                     </div>
-                </div>
-
-                <div class="form-group" style="margin-top: 1rem; margin-bottom: 0;">
-                    <label for="ubicacion">Ubicación / Sector o Casa Anfitriona</label>
-                    <input type="text" id="ubicacion" class="form-control" placeholder="Ej: Casa de Familia Pérez, Las Adjuntas" required>
-                </div>
-
-                <label style="display:block; font-weight:700; margin-top:1rem; font-size:0.9rem;">
-                    Asistencia por Grupo
-                </label>
-
-                <div class="demo-grid">
-                    <div class="demo-box">
-                        <label>Hombres</label>
-                        <div class="counter-control">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('hombres', -1)">-</button>
-                            <input type="number" id="hombres" class="counter-input" value="0" min="0" oninput="actualizarTotal()">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('hombres', 1)">+</button>
-                        </div>
-                    </div>
-
-                    <div class="demo-box">
-                        <label>Mujeres</label>
-                        <div class="counter-control">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('mujeres', -1)">-</button>
-                            <input type="number" id="mujeres" class="counter-input" value="0" min="0" oninput="actualizarTotal()">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('mujeres', 1)">+</button>
-                        </div>
-                    </div>
-
-                    <div class="demo-box">
-                        <label>Jóvenes</label>
-                        <div class="counter-control">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('jovenes', -1)">-</button>
-                            <input type="number" id="jovenes" class="counter-input" value="0" min="0" oninput="actualizarTotal()">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('jovenes', 1)">+</button>
-                        </div>
-                    </div>
-
-                    <div class="demo-box">
-                        <label>Jovencitas</label>
-                        <div class="counter-control">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('jovencitas', -1)">-</button>
-                            <input type="number" id="jovencitas" class="counter-input" value="0" min="0" oninput="actualizarTotal()">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('jovencitas', 1)">+</button>
-                        </div>
-                    </div>
-
-                    <div class="demo-box">
-                        <label>Niños</label>
-                        <div class="counter-control">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('ninos', -1)">-</button>
-                            <input type="number" id="ninos" class="counter-input" value="0" min="0" oninput="actualizarTotal()">
-                            <button type="button" class="counter-btn" onclick="cambiarConteo('ninos', 1)">+</button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="total-banner">
-                    <strong>Total de Asistentes en la Célula:</strong>
-                    <span id="total-asistentes">0</span>
                 </div>
 
                 <div class="form-group">
-                    <label for="observaciones">Peticiones de Oración / Observaciones (Opcional)</label>
-                    <textarea id="observaciones" class="form-control" rows="2" placeholder="Ej: Se oró por sanidad de la familia Pérez, 2 personas nuevas..."></textarea>
+                    <div class="label-row">
+                        <label class="form-label" for="ubicacion">Ubicación / sector o casa anfitriona <span class="form-label__required" aria-hidden="true">*</span></label>
+                        <span class="char-counter" id="ubicacion-contador" aria-hidden="true">0/200</span>
+                    </div>
+                    <input class="form-control" id="ubicacion" name="ubicacion" type="text" maxlength="200" autocomplete="off" placeholder="Ej.: Casa de Familia Pérez, Las Adjuntas" aria-describedby="ubicacion-error">
+                    <p class="form-error" id="ubicacion-error" hidden></p>
                 </div>
 
-                <button type="submit" id="btn-guardar" class="btn btn-primary btn-block">Enviar Reporte</button>
+                <fieldset class="attendance">
+                    <legend class="attendance__legend">Asistencia por grupo</legend>
+                    <div class="demo-grid">
+                        <div class="demo-box" data-campo="hombres">
+                            <label class="demo-box__label" for="hombres">Hombres</label>
+                            <div class="counter-control">
+                                <button type="button" class="counter-btn" data-accion="menos" data-campo="hombres" aria-label="Quitar uno a Hombres" aria-controls="hombres">−</button>
+                                <input type="number" class="counter-input" id="hombres" name="hombres" value="0" min="0" max="10000" step="1" inputmode="numeric" aria-describedby="hombres-error">
+                                <button type="button" class="counter-btn" data-accion="mas" data-campo="hombres" aria-label="Sumar uno a Hombres" aria-controls="hombres">+</button>
+                            </div>
+                            <p class="form-error" id="hombres-error" hidden></p>
+                        </div>
+                        <div class="demo-box" data-campo="mujeres">
+                            <label class="demo-box__label" for="mujeres">Mujeres</label>
+                            <div class="counter-control">
+                                <button type="button" class="counter-btn" data-accion="menos" data-campo="mujeres" aria-label="Quitar uno a Mujeres" aria-controls="mujeres">−</button>
+                                <input type="number" class="counter-input" id="mujeres" name="mujeres" value="0" min="0" max="10000" step="1" inputmode="numeric" aria-describedby="mujeres-error">
+                                <button type="button" class="counter-btn" data-accion="mas" data-campo="mujeres" aria-label="Sumar uno a Mujeres" aria-controls="mujeres">+</button>
+                            </div>
+                            <p class="form-error" id="mujeres-error" hidden></p>
+                        </div>
+                        <div class="demo-box" data-campo="jovenes">
+                            <label class="demo-box__label" for="jovenes">Jóvenes</label>
+                            <div class="counter-control">
+                                <button type="button" class="counter-btn" data-accion="menos" data-campo="jovenes" aria-label="Quitar uno a Jóvenes" aria-controls="jovenes">−</button>
+                                <input type="number" class="counter-input" id="jovenes" name="jovenes" value="0" min="0" max="10000" step="1" inputmode="numeric" aria-describedby="jovenes-error">
+                                <button type="button" class="counter-btn" data-accion="mas" data-campo="jovenes" aria-label="Sumar uno a Jóvenes" aria-controls="jovenes">+</button>
+                            </div>
+                            <p class="form-error" id="jovenes-error" hidden></p>
+                        </div>
+                        <div class="demo-box" data-campo="jovencitas">
+                            <label class="demo-box__label" for="jovencitas">Jovencitas</label>
+                            <div class="counter-control">
+                                <button type="button" class="counter-btn" data-accion="menos" data-campo="jovencitas" aria-label="Quitar uno a Jovencitas" aria-controls="jovencitas">−</button>
+                                <input type="number" class="counter-input" id="jovencitas" name="jovencitas" value="0" min="0" max="10000" step="1" inputmode="numeric" aria-describedby="jovencitas-error">
+                                <button type="button" class="counter-btn" data-accion="mas" data-campo="jovencitas" aria-label="Sumar uno a Jovencitas" aria-controls="jovencitas">+</button>
+                            </div>
+                            <p class="form-error" id="jovencitas-error" hidden></p>
+                        </div>
+                        <div class="demo-box" data-campo="ninos">
+                            <label class="demo-box__label" for="ninos">Niños</label>
+                            <div class="counter-control">
+                                <button type="button" class="counter-btn" data-accion="menos" data-campo="ninos" aria-label="Quitar uno a Niños" aria-controls="ninos">−</button>
+                                <input type="number" class="counter-input" id="ninos" name="ninos" value="0" min="0" max="10000" step="1" inputmode="numeric" aria-describedby="ninos-error">
+                                <button type="button" class="counter-btn" data-accion="mas" data-campo="ninos" aria-label="Sumar uno a Niños" aria-controls="ninos">+</button>
+                            </div>
+                            <p class="form-error" id="ninos-error" hidden></p>
+                        </div>
+                    </div>
+                </fieldset>
+
+                <div class="total-banner" id="total-banner">
+                    <div class="total-banner__text">
+                        <p class="total-banner__label" id="total-label">Total de asistentes en la célula</p>
+                        <p class="total-banner__hint" id="total-hint">Registra al menos 1 asistente</p>
+                    </div>
+                    <output class="total-banner__value" id="total-asistentes" for="hombres mujeres jovenes jovencitas ninos" aria-labelledby="total-label" aria-live="polite" aria-atomic="true">0</output>
+                </div>
+                <p class="form-error" id="total-error" hidden></p>
+
+                <div class="form-grid form-grid--3" id="grupo-v3" hidden>
+                    <div class="form-group">
+                        <label class="form-label" for="visitantes">Visitantes <span class="form-label__optional">(opcional)</span></label>
+                        <input class="form-control" id="visitantes" name="visitantes" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="0" aria-describedby="visitantes-help visitantes-error">
+                        <p class="form-help" id="visitantes-help">Déjalo vacío si no aplica.</p>
+                        <p class="form-error" id="visitantes-error" hidden></p>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="miembros_nuevos">Miembros nuevos <span class="form-label__optional">(opcional)</span></label>
+                        <input class="form-control" id="miembros_nuevos" name="miembros_nuevos" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="0" aria-describedby="miembros_nuevos-help miembros_nuevos-error">
+                        <p class="form-help" id="miembros_nuevos-help">Déjalo vacío si no aplica.</p>
+                        <p class="form-error" id="miembros_nuevos-error" hidden></p>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="ofrenda">Ofrenda <span class="form-label__optional">(opcional)</span></label>
+                        <div class="input-affix-group">
+                            <span class="input-affix" id="ofrenda-moneda" aria-hidden="true">Bs</span>
+                            <input class="form-control" id="ofrenda" name="ofrenda" type="text" inputmode="decimal" autocomplete="off" maxlength="16" placeholder="0,00" aria-describedby="ofrenda-help ofrenda-error">
+                        </div>
+                        <p class="form-help" id="ofrenda-help">Hasta 2 decimales. Puedes usar coma o punto. Déjalo vacío si no aplica.</p>
+                        <p class="form-error" id="ofrenda-error" hidden></p>
+                    </div>
+                </div>
+                <p class="inline-msg" id="aviso-v3" hidden>Los campos ampliados no están disponibles en el esquema actual.</p>
+
+                <div class="form-group">
+                    <div class="label-row">
+                        <label class="form-label" for="observaciones">Observaciones / peticiones de oración <span class="form-label__optional">(opcional)</span></label>
+                        <span class="char-counter" id="observaciones-contador" aria-hidden="true">0/1000</span>
+                    </div>
+                    <textarea class="form-control" id="observaciones" name="observaciones" rows="3" maxlength="1000" placeholder="Ej.: Se oró por sanidad de la familia Pérez…" aria-describedby="observaciones-error"></textarea>
+                    <p class="form-error" id="observaciones-error" hidden></p>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" id="btn-guardar" class="btn btn--primary btn--lg btn--responsive">
+                        <span class="btn__label">Enviar Reporte</span>
+                        <span class="btn__spinner" aria-hidden="true"></span>
+                    </button>
+                </div>
             </form>
-        </div>
+        </section>
 
-        <!-- Historial del Líder -->
-        <div class="card">
-            <div class="card-title">
-                <span>Mis Últimos Reportes Enviados</span>
+        <!-- ============ Historial ============ -->
+        <section class="card" id="seccion-historial" aria-labelledby="titulo-historial" data-reveal>
+            <header class="card__header">
+                <div>
+                    <h2 class="card__title" id="titulo-historial">Mis últimos reportes enviados</h2>
+                    <p class="card__subtitle">Se muestran hasta 20 reportes, del más reciente al más antiguo.</p>
+                </div>
+                <span class="table-toolbar__meta" id="contador-historial" aria-live="polite">—</span>
+            </header>
+            <div class="card__body">
+                <p class="inline-msg" id="nota-busqueda-compat" hidden>En modo compatibilidad la búsqueda solo se aplica a los últimos 20 reportes.</p>
+                <div class="table-toolbar">
+                    <div class="search-field">
+                        <label class="visually-hidden" for="buscar-reportes">Buscar en mi historial</label>
+                        <span class="search-field__icon" aria-hidden="true">⌕</span>
+                        <input class="form-control search-field__input" id="buscar-reportes" type="search" placeholder="Buscar por ubicación, observaciones o fecha" autocomplete="off">
+                    </div>
+                </div>
+                <div class="table-responsive" role="region" aria-label="Mis últimos reportes enviados" tabindex="0">
+                    <table class="data-table data-table--cards-lg" id="tabla-mis-reportes">
+                        <caption class="data-table__caption">Mis últimos reportes enviados</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Fecha</th>
+                                <th scope="col">Ubicación</th>
+                                <th scope="col">Categoría</th>
+                                <th scope="col">Tipo</th>
+                                <th scope="col" class="num">H</th>
+                                <th scope="col" class="num">M</th>
+                                <th scope="col" class="num">Jóv</th>
+                                <th scope="col" class="num">Jovtas</th>
+                                <th scope="col" class="num">Niños</th>
+                                <th scope="col" class="num">Total</th>
+                                <th scope="col" class="num" data-v3 hidden>Visitantes</th>
+                                <th scope="col" class="num" data-v3 hidden>Miembros nuevos</th>
+                                <th scope="col" class="num" data-v3 hidden>Ofrenda</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-mis-reportes">
+                            <tr class="table-state"><td colspan="10">Cargando historial…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="table-responsive">
-                <table class="mobile-cards">
-                    <thead>
-                        <tr>
-                            <th>Fecha</th>
-                            <th>Ubicación</th>
-                            <th>Categoría</th>
-                            <th>Tipo</th>
-                            <th>H</th>
-                            <th>M</th>
-                            <th>Jóv</th>
-                            <th>Jovtas</th>
-                            <th>Niños</th>
-                            <th>Total</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabla-mis-reportes">
-                        <tr>
-                            <td colspan="10" style="text-align:center;">Cargando historial...</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+        </section>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+        <!-- ============ Cambio de PIN (solo modo seguro) ============ -->
+        <section class="card" id="seccion-pin" aria-labelledby="titulo-cambio-pin" data-reveal hidden>
+            <header class="card__header">
+                <div>
+                    <h2 class="card__title" id="titulo-cambio-pin">Cambiar PIN</h2>
+                    <p class="card__subtitle">Tu PIN protege el acceso a tus reportes. Cámbialo periódicamente.</p>
+                </div>
+            </header>
+            <div class="card__body">
+                <div id="pin-msg" class="alert" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" hidden></div>
+                <form id="pin-form" novalidate>
+                    <div class="form-grid form-grid--3">
+                        <div class="form-group">
+                            <label class="form-label" for="pin-actual">PIN actual <span class="form-label__required" aria-hidden="true">*</span></label>
+                            <input class="form-control form-control--pin" id="pin-actual" name="pin-actual" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password" aria-describedby="pin-actual-error" required>
+                            <p class="form-error" id="pin-actual-error" hidden></p>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="pin-nuevo">PIN nuevo <span class="form-label__required" aria-hidden="true">*</span></label>
+                            <input class="form-control form-control--pin" id="pin-nuevo" name="pin-nuevo" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-describedby="pin-nuevo-help pin-nuevo-error" required>
+                            <p class="form-error" id="pin-nuevo-error" hidden></p>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="pin-confirmar">Confirmar PIN nuevo <span class="form-label__required" aria-hidden="true">*</span></label>
+                            <input class="form-control form-control--pin" id="pin-confirmar" name="pin-confirmar" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" aria-describedby="pin-confirmar-error" required>
+                            <p class="form-error" id="pin-confirmar-error" hidden></p>
+                        </div>
+                    </div>
+                    <p class="form-help" id="pin-nuevo-help">El PIN debe tener entre 4 y 8 dígitos, sin secuencias ni dígitos repetidos (por ejemplo, 1234 o 0000 no son válidos).</p>
+                    <div class="form-actions">
+                        <button type="submit" id="btn-cambiar-pin" class="btn btn--primary btn--responsive">
+                            <span class="btn__label">Cambiar PIN</span>
+                            <span class="btn__spinner" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <footer class="app-footer no-print">
+            <span>Red Ebenezer · Iglesia de Dios en Casa</span>
+            <span class="mode-pill" id="mode-pill">Modo</span>
+        </footer>
+    </main>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+    <script src="vendor/supabase-js/supabase.min.js"></script>
     <script src="js/supabase-config.js"></script>
-    <script src="js/utils.js"></script>
+    <script src="js/errores.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/fechas.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/api-php.js"></script>
     <script src="js/auth.js"></script>
     <script src="js/lider.js"></script>
 </body>

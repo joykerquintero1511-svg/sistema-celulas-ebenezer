@@ -1,0 +1,823 @@
+# ============================================================================
+# API_CONTRACT.yaml — Red Ebenezer · Contrato canónico de datos y operaciones
+# Handoff 1 (Planificador). Debe coincidir literalmente con DB_SCHEMA.sql.
+# Los nombres de campos, estados, roles y códigos de error de este archivo son
+# los que usan el Diseñador (UI) y el Programador (implementación).
+# ============================================================================
+
+meta:
+  proyecto: sistema-celulas-ebenezer
+  version: 3.0.0
+  idioma: es
+  stack:
+    frontend: HTML5 + CSS3 + JavaScript de navegador (scripts clásicos, sin build step)
+    backend: Supabase (PostgREST + Supabase Auth + PostgreSQL con pgcrypto)
+    vendor:
+      - supabase-js (version fija en vendor/supabase-js/supabase.min.js)
+      - Chart.js (version fija en vendor/chart.js/chart.umd.min.js)
+    instalador: Node >= 18, scripts/instalar.mjs, dependencia pg
+  sin_backend_propio: true
+  sin_build_step: true
+  zona_horaria: America/Caracas
+  fechas:
+    formato: YYYY-MM-DD (fecha local, sin hora ni zona)
+    regla: nunca usar toISOString() sobre fechas locales; aritmética con Date.UTC sobre las partes y/m/d
+  dinero:
+    moneda_default: Bs
+    moneda_configurable: true (clave moneda de app_config; en compatibilidad EBENEZER_CONFIG.MONEDA)
+    tipo_bd: numeric(12,2)
+    decimales: 2
+    redondeo: half-up (medio hacia arriba; Postgres round() y redondeo decimal en JS)
+    rango: 0 .. 999999999.99
+    impuestos: no aplica
+    conversion_moneda: no aplica
+    calculo_cliente: suma en centavos enteros para evitar errores de coma flotante
+  modos:
+    compatibilidad:
+      descripcion: La RPC app_capacidades() no existe o falla (migraciones no aplicadas). Acceso directo a tablas con anon key; sesiones locales no verificables; solo puente temporal.
+      deteccion: error de PostgREST al invocar app_capacidades (PGRST202 / 42883)
+    seguro:
+      descripcion: app_capacidades() responde. Administración con Supabase Auth; líderes con RPC y token; RLS activo.
+      deteccion: respuesta JSON de app_capacidades con modo = seguro
+  codigos_error: [CREDENCIALES_INVALIDAS, CUENTA_BLOQUEADA, PENDIENTE_APROBACION, CUENTA_SUSPENDIDA, CUENTA_NO_ACTIVA, PIN_NO_CONFIGURADO, PIN_INVALIDO, SESION_INVALIDA, NO_AUTORIZADO, NO_PERMITIDO, NO_ENCONTRADO, VALIDACION, TELEFONO_REGISTRADO, REPORTE_DUPLICADO, CAMPO_NO_DISPONIBLE, DEMASIADAS_SOLICITUDES, ULTIMO_ADMIN, SIN_PERFIL_ADMIN, AUTH_INVALIDA, CONFIG_INCOMPLETA, RPC_NO_DISPONIBLE, ERROR_RED, ERROR_DESCONOCIDO]
+
+# ----------------------------------------------------------------------------
+# CONFIGURACIÓN GLOBAL DEL FRONTEND (js/supabase-config.js, generado por el instalador)
+# ----------------------------------------------------------------------------
+config:
+  global: EBENEZER_CONFIG
+  archivo: js/supabase-config.js
+  campos:
+    SUPABASE_URL: {tipo: string, requerido: true, ejemplo: "https://<ref>.supabase.co"}
+    SUPABASE_ANON_KEY: {tipo: string, requerido: true, nota: "clave publicable; nunca service role"}
+    MONEDA: {tipo: string, requerido: true, default: Bs, nota: "símbolo mostrado; en modo seguro prevalece app_capacidades().moneda"}
+    INICIO_SEMANA: {tipo: enum:inicio_semana, requerido: true, default: lunes}
+    ADMIN_COMPAT_HASH: {tipo: string, requerido: true, default: "", nota: "SHA-256 hex de la clave administrativa legada; cadena vacía desactiva el acceso admin en modo compatibilidad"}
+    APP_VERSION: {tipo: string, requerido: true, default: "3.0.0"}
+  hash_legado_actual: "8a8818a6545b141faf62cd5f57e80c800c26faa7b9dea7f27def9972957413f3" # SHA-256 de la clave legada vigente; el texto en claro no debe existir en el código
+  globales_que_debe_conservar: [supabaseClient]
+  regla: "El instalador reescribe js/supabase-config.js. El frontend nunca guarda service role ni DATABASE_URL."
+
+# ----------------------------------------------------------------------------
+# ENUMS (valores literales en BD y UI)
+# ----------------------------------------------------------------------------
+enums:
+  rol:
+    valores: [admin, lider_red, lider_celula]
+    acceso_panel_admin: [admin, lider_red]
+    descripcion:
+      admin: Administración general (Supabase Auth en modo seguro)
+      lider_red: Liderazgo de red con acceso al panel administrativo (Supabase Auth en modo seguro)
+      lider_celula: Líder de célula (teléfono + PIN en modo seguro)
+  categoria_celula:
+    valores: [Adultos, Jóvenes, Niños]
+  tipo_celula:
+    valores: [Oración, Crecimiento, Discipulado]
+  estado_perfil:
+    valores: [pendiente, activo, suspendido]
+    derivacion:
+      pendiente: "aprobado = false y suspendido_en = null"
+      activo: "aprobado = true"
+      suspendido: "aprobado = false y suspendido_en no nulo"
+  inicio_semana:
+    valores: [lunes, domingo]
+  modo:
+    valores: [compatibilidad, seguro]
+  periodo:
+    valores: [semana, mes, anio, personalizado]
+  tendencia:
+    valores: [sube, baja, igual, nuevo]
+    significado:
+      sube: "actual > anterior"
+      baja: "actual < anterior"
+      igual: "actual = anterior"
+      nuevo: "anterior = 0 y actual > 0 (porcentaje no calculable)"
+  granularidad_serie:
+    valores: [dia, mes, anio]
+    regla: "dia si duracion_dias <= 62; mes si <= 730; anio en otro caso"
+  estado_ui:
+    valores: [loading, empty, error, success]
+
+# ----------------------------------------------------------------------------
+# ENTIDADES
+# ----------------------------------------------------------------------------
+entities:
+  perfil:
+    tabla: perfiles
+    pk: id
+    campos:
+      id: {tipo: uuid, nullable: false, origen: bd}
+      nombre_completo: {tipo: string, nullable: false, min: 3, max: 120}
+      rol: {tipo: enum:rol, nullable: false, default: lider_celula}
+      nombre_celula: {tipo: string, nullable: true, max: 120}
+      categoria_predeterminada: {tipo: enum:categoria_celula, nullable: true}
+      aprobado: {tipo: boolean, nullable: false, default: false}
+      telefono: {tipo: string, nullable: true, patron: "^\\+?[0-9]{7,15}$", normalizacion: "quitar espacios, guiones, paréntesis y puntos; conservar + inicial"}
+      created_at: {tipo: timestamptz, nullable: false, solo_lectura: true}
+      auth_user_id: {tipo: uuid, nullable: true, requiere: "secure", nota: "vínculo con auth.users; nunca editable desde el frontend"}
+      suspendido_en: {tipo: timestamptz, nullable: true, requiere: "secure", solo_lectura: true}
+      red: {tipo: string, nullable: true, max: 100, requiere: "migracion_003"}
+      sector: {tipo: string, nullable: true, max: 100, requiere: "migracion_003"}
+      anfitrion: {tipo: string, nullable: true, max: 150, requiere: "migracion_003"}
+    derivados:
+      estado: {tipo: enum:estado_perfil, formula: "ver enums.estado_perfil.derivacion"}
+      es_admin: {tipo: boolean, formula: "rol in ('admin','lider_red') y estado = activo"}
+    orden_ui: "aprobado asc (pendientes primero), nombre_completo asc"
+
+  reporte:
+    tabla: reportes_celulas
+    pk: "id (entero: bigint identity en tabla nueva; integer/bigint en la base actual; nunca uuid)"
+    campos:
+      id: {tipo: bigint, nullable: false, generado: "identity en tabla nueva", nota: "entero; la base actual conserva su tipo real (integer/bigint). Se devuelve como número JSON, nunca como cadena UUID"}
+      lider_id: {tipo: uuid, nullable: false, fk: perfiles.id}
+      fecha_reunion: {tipo: date, nullable: false, formato: YYYY-MM-DD}
+      categoria_celula: {tipo: enum:categoria_celula, nullable: false}
+      tipo_celula: {tipo: enum:tipo_celula, nullable: false}
+      hombres: {tipo: integer, nullable: false, min: 0, max: 10000, default: 0}
+      mujeres: {tipo: integer, nullable: false, min: 0, max: 10000, default: 0}
+      jovenes: {tipo: integer, nullable: false, min: 0, max: 10000, default: 0}
+      jovencitas: {tipo: integer, nullable: false, min: 0, max: 10000, default: 0}
+      ninos: {tipo: integer, nullable: false, min: 0, max: 10000, default: 0}
+      observaciones: {tipo: string, nullable: true, max: 1000}
+      ubicacion: {tipo: string, nullable: true, max: 200, nota: "obligatoria al crear (RPC y cliente); se persiste"}
+      created_at: {tipo: timestamptz, nullable: false, solo_lectura: true}
+      visitantes: {tipo: integer, nullable: true, min: 0, max: 100000, requiere: "migracion_003", nota: "null = no informado"}
+      miembros_nuevos: {tipo: integer, nullable: true, min: 0, max: 100000, requiere: "migracion_003", nota: "null = no informado"}
+      ofrenda: {tipo: numeric(12,2), nullable: true, min: 0, max: 999999999.99, requiere: "migracion_003", nota: "null = no informado"}
+      red: {tipo: string, nullable: true, max: 100, requiere: "migracion_003", solo_lectura: true, nota: "instantánea de perfiles.red al crear"}
+      sector: {tipo: string, nullable: true, max: 100, requiere: "migracion_003", solo_lectura: true, nota: "instantánea de perfiles.sector al crear"}
+    derivados:
+      total_asistentes: {tipo: integer, formula: "hombres + mujeres + jovenes + jovencitas + ninos"}
+
+  capacidades:
+    origen: RPC app_capacidades()
+    campos:
+      modo: {tipo: enum:modo, siempre: seguro}
+      schema_version: {tipo: integer, valores: [2, 3]}
+      moneda: {tipo: string}
+      inicio_semana: {tipo: enum:inicio_semana}
+      instalado: {tipo: boolean}
+      reportes_ampliados: {tipo: boolean, nota: "true si existen visitantes/miembros_nuevos/ofrenda"}
+      red_sector: {tipo: boolean, nota: "true si existen red/sector en reportes y perfiles"}
+
+  sesion_lider:
+    campos:
+      token: {tipo: string, nota: "secreto; solo en sessionStorage"}
+      expira_en: {tipo: timestamptz}
+      requiere_cambio: {tipo: boolean}
+      perfil: {tipo: perfil}
+    almacenamiento:
+      tipo: sessionStorage
+      clave: ebenezer_sesion_lider
+      valor: "JSON {token, expira_en, perfil}"
+      regla: "al cargar una página se valida con app_sesion_lider o, en compatibilidad, releyendo el perfil; si expira se borra y se redirige a index.html"
+
+  sesion_admin:
+    almacenamiento_seguro:
+      tipo: sessionStorage
+      clave: "sb-<ref>-auth-token (gestionada por supabase-js; persistence storage = sessionStorage)"
+      valor: "sesión de Supabase Auth"
+    almacenamiento_compat:
+      tipo: sessionStorage
+      clave: ebenezer_compat_admin
+      valor: "JSON {perfil_id: uuid|null, expira_en: timestamptz}"
+      regla: "expira a las 12 h; forgeable por diseño; la UI muestra aviso de modo temporal"
+    perfil_admin:
+      origen: "seguro: fila de perfiles con auth_user_id = auth.uid(); compat: perfil admin/lider_red más antiguo o {id:null, nombre_completo:'Administración Red Ebenezer'}"
+
+  sesion_compat_lider:
+    almacenamiento:
+      tipo: sessionStorage
+      clave: ebenezer_compat_lider
+      valor: "JSON {perfil_id: uuid, expira_en: timestamptz}"
+      regla: "12 h; forgeable; solo modo compatibilidad; la UI lo advierte"
+
+# ----------------------------------------------------------------------------
+# MODELO DERIVADO PARA EL MOTOR DE REPORTES (cliente puro: js/reportes-core.js)
+# ----------------------------------------------------------------------------
+informe:
+  construido_por: "EbenezerReportes.construirInforme({reportes, lideres, filtros, periodo, disponibilidad, ahora})"
+  campos:
+    generado_en: {tipo: isotimestamp}
+    modo: {tipo: enum:modo}
+    moneda: {tipo: string}
+    disponible:
+      visitantes: {tipo: boolean}
+      miembros_nuevos: {tipo: boolean}
+      ofrenda: {tipo: boolean}
+      red_sector: {tipo: boolean}
+    periodo:
+      tipo: {tipo: enum:periodo}
+      inicio: {tipo: date}
+      fin: {tipo: date}
+      duracion_dias: {tipo: integer, nota: "inclusive"}
+      etiqueta: {tipo: string, ejemplo: "Semana del 21/12/2026 al 27/12/2026"}
+      anterior:
+        inicio: {tipo: date}
+        fin: {tipo: date}
+    filtros:
+      red: {tipo: string|null}
+      sector: {tipo: string|null}
+      celula: {tipo: string|null, nota: "nombre_celula exacto o el valor especial __sin_celula__"}
+      lider_id: {tipo: uuid|null, nota: "el catálogo del selector incluye todos los perfiles con al menos un reporte en los datos cargados, aunque estén pendientes o suspendidos, además de los líderes activos"}
+      categoria: {tipo: enum:categoria_celula|null}
+      tipo: {tipo: enum:tipo_celula|null}
+      q: {tipo: string|null}
+    kpis:
+      _notas: "Cada KPI es un objeto KpiValor: {actual, anterior, delta, porcentaje, tendencia, disponible}. porcentaje = (actual-anterior)/anterior*100 redondeado a 1 decimal; null si anterior = 0 (tendencia nuevo o igual). delta = actual - anterior."
+      celulas: {tipo: KpiValor, moneda: false}
+      asistentes: {tipo: KpiValor, moneda: false}
+      promedio_asistentes: {tipo: KpiValor, moneda: false, decimales: 2}
+      visitantes: {tipo: KpiValor, moneda: false, depende: reportes_ampliados}
+      miembros_nuevos: {tipo: KpiValor, moneda: false, depende: reportes_ampliados}
+      ofrenda: {tipo: KpiValor, moneda: true, depende: reportes_ampliados, nota: "valores en centavos enteros"}
+      lideres_activos: {tipo: KpiValor, moneda: false}
+      lideres_inactivos: {tipo: KpiValor, moneda: false, nota: "conteo puntual a fecha fin; menor es mejor (UI invierte el color de tendencia)"}
+      _texto_no_disponible: "No disponible en el esquema actual"
+    kpi_valor:
+      actual: {tipo: number|null}
+      anterior: {tipo: number|null}
+      delta: {tipo: number|null}
+      porcentaje: {tipo: number|null, decimales: 1}
+      tendencia: {tipo: enum:tendencia}
+      disponible: {tipo: boolean}
+    segmentos:
+      hombres: {tipo: KpiValor}
+      mujeres: {tipo: KpiValor}
+      jovenes: {tipo: KpiValor}
+      jovencitas: {tipo: KpiValor}
+      ninos: {tipo: KpiValor}
+    series:
+      granularidad: {tipo: enum:granularidad_serie}
+      puntos:
+        - inicio: {tipo: date}
+          fin: {tipo: date}
+          etiqueta: {tipo: string, formato: "dia: dd/mm; mes: mm/yyyy; anio: yyyy"}
+          actual: {tipo: MetricsBucket}
+          anterior: {tipo: MetricsBucket|null}
+    metrics_bucket:
+      celulas: {tipo: integer}
+      asistentes: {tipo: integer}
+      visitantes: {tipo: integer|null}
+      miembros_nuevos: {tipo: integer|null}
+      ofrenda_centavos: {tipo: integer|null}
+    desgloses:
+      por_lider:
+        - clave: {tipo: uuid}
+          etiqueta: {tipo: string, nota: "nombre_completo"}
+          nombre_celula: {tipo: string|null}
+          red: {tipo: string|null}
+          sector: {tipo: string|null}
+          celulas: {tipo: integer}
+          asistentes: {tipo: integer}
+          promedio: {tipo: number, decimales: 2}
+          visitantes: {tipo: integer|null}
+          miembros_nuevos: {tipo: integer|null}
+          ofrenda_centavos: {tipo: integer|null}
+          participacion_pct: {tipo: number, decimales: 1, formula: "asistentes / total asistentes * 100; 0 si total = 0"}
+      por_celula:
+        - clave: {tipo: string, nota: "nombre_celula o __sin_celula__"}
+          etiqueta: {tipo: string, nota: "nombre de célula o 'Sin célula'"}
+          celulas: {tipo: integer}
+          asistentes: {tipo: integer}
+          promedio: {tipo: number}
+          lideres: {tipo: integer, nota: "líderes distintos"}
+          participacion_pct: {tipo: number}
+      por_categoria:
+        - clave: {tipo: enum:categoria_celula}
+          etiqueta: {tipo: string}
+          celulas: {tipo: integer}
+          asistentes: {tipo: integer}
+          promedio: {tipo: number}
+          participacion_pct: {tipo: number}
+      por_tipo:
+        - clave: {tipo: enum:tipo_celula}
+          etiqueta: {tipo: string}
+          celulas: {tipo: integer}
+          asistentes: {tipo: integer}
+          promedio: {tipo: number}
+          participacion_pct: {tipo: number}
+    alertas:
+      dias_ventana: {tipo: integer, valor: 30}
+      lideres_inactivos:
+        - id: {tipo: uuid}
+          nombre_completo: {tipo: string}
+          nombre_celula: {tipo: string|null}
+          telefono: {tipo: string|null}
+          red: {tipo: string|null}
+          sector: {tipo: string|null}
+          ultimo_reporte: {tipo: date|null}
+          dias_sin_reporte: {tipo: integer|null}
+    detalle:
+      - fecha_reunion: {tipo: date}
+        lider_id: {tipo: uuid}
+        lider_nombre: {tipo: string}
+        nombre_celula: {tipo: string|null}
+        red: {tipo: string|null}
+        sector: {tipo: string|null}
+        ubicacion: {tipo: string|null}
+        categoria_celula: {tipo: enum:categoria_celula}
+        tipo_celula: {tipo: enum:tipo_celula}
+        hombres: {tipo: integer}
+        mujeres: {tipo: integer}
+        jovenes: {tipo: integer}
+        jovencitas: {tipo: integer}
+        ninos: {tipo: integer}
+        total_asistentes: {tipo: integer}
+        visitantes: {tipo: integer|null}
+        miembros_nuevos: {tipo: integer|null}
+        ofrenda: {tipo: number|null}
+        observaciones: {tipo: string|null}
+    total_registros: {tipo: integer, nota: "cantidad de filas en detalle antes de paginar en UI"}
+
+# ----------------------------------------------------------------------------
+# PERMISOS (rol x acción). "servidor" indica quién lo hace cumplir.
+# ----------------------------------------------------------------------------
+permissions:
+  anonimo:
+    - accion: detectar modo
+      servidor: "RPC app_capacidades (seguro) o intento fallido (compatibilidad)"
+    - accion: solicitar registro de líder
+      servidor: "RPC app_registro_lider (seguro) / INSERT directo con anon (compatibilidad)"
+    - accion: iniciar sesión de líder
+      servidor: "RPC app_login_lider (seguro) / lectura directa por teléfono (compatibilidad)"
+    - accion: iniciar sesión de administración
+      servidor: "Supabase Auth (seguro) / hash SHA-256 en cliente (compatibilidad; no es seguridad real)"
+  lider_celula:
+    - accion: crear reporte propio
+      servidor: "RPC app_reporte_crear con token (seguro) / INSERT directo (compatibilidad)"
+    - accion: ver historial propio
+      servidor: "RPC app_reportes_mis con token (seguro) / SELECT directo (compatibilidad)"
+    - accion: cambiar su PIN
+      servidor: "RPC app_cambiar_pin (solo seguro)"
+    - accion: cerrar sesión
+      servidor: "RPC app_cerrar_sesion (seguro) / borrar sessionStorage (compatibilidad)"
+    - accion: ver o editar perfiles ajenos
+      permitido: false
+    - accion: ver reportes ajenos
+      permitido: false
+  admin:
+    - accion: ver y filtrar todos los perfiles
+      servidor: "RLS perfiles_select_admin (seguro) / SELECT anon (compatibilidad)"
+    - accion: editar metadata de perfiles (nombre, teléfono, célula, categoría, rol, red, sector, anfitrión)
+      servidor: "RLS perfiles_update_admin + GRANT UPDATE por columnas (seguro) / UPDATE directo (compatibilidad)"
+    - accion: aprobar, reactivar y suspender líderes
+      servidor: "RPC app_admin_aprobar_lider / app_admin_suspender_lider (seguro) / UPDATE aprobado (compatibilidad)"
+    - accion: restablecer PIN de líderes
+      servidor: "RPC app_admin_restablecer_pin (solo seguro; en compatibilidad deshabilitado)"
+    - accion: ver todos los reportes y exportar
+      servidor: "RLS reportes_select_admin (seguro) / SELECT anon (compatibilidad)"
+    - accion: enviar reporte de célula
+      servidor: "solo con sesión de líder (PIN) en seguro; en compatibilidad un admin con perfil propio puede usar lider.html"
+    - accion: eliminar perfiles o reportes
+      permitido: false
+  lider_red:
+    hereda_de: admin
+  servidor_vs_ui:
+    regla: "Ocultar un control en la UI nunca sustituye la comprobación en servidor (RLS, GRANT o RPC)."
+
+# ----------------------------------------------------------------------------
+# ENDPOINTS — RPC DE SUPABASE (PostgREST: POST /rest/v1/rpc/<nombre>)
+# Todas las RPC devuelven HTTP 200 con JSON {ok:true,...} o {ok:false,error,...}
+# salvo error de transporte/permisos de PostgREST.
+# ----------------------------------------------------------------------------
+endpoints:
+  _transporte: "POST /rest/v1/rpc/<nombre-del-endpoint> con cabeceras apikey y Authorization (anon key o JWT de Supabase Auth según el caso)"
+  app_capacidades:
+    firma: "app_capacidades() returns jsonb"
+    autenticacion: anon o authenticated
+    parametros: {}
+    retorno_exito:
+      ok: no_aplica
+      forma: {modo: seguro, schema_version: 3, moneda: Bs, inicio_semana: lunes, instalado: true, reportes_ampliados: true, red_sector: true}
+    errores: [RPC_NO_DISPONIBLE]
+    deteccion: "si PostgREST responde error PGRST202/42883 (función inexistente) → modo compatibilidad (no es un error de UI)"
+
+  app_login_lider:
+    firma: "app_login_lider(p_telefono text, p_pin text) returns jsonb"
+    autenticacion: anon
+    parametros:
+      p_telefono: {tipo: string, requerido: true, normalizacion: "quitar espacios, guiones, paréntesis, puntos"}
+      p_pin: {tipo: string, requerido: true, patron: "^[0-9]{4,8}$"}
+    retorno_exito:
+      ok: true
+      token: {tipo: string, nota: "64 hex; guardar solo en sessionStorage"}
+      expira_en: {tipo: timestamptz}
+      requiere_cambio: {tipo: boolean}
+      perfil: {tipo: perfil}
+    retorno_error:
+      - {ok: false, error: CREDENCIALES_INVALIDAS, intentos_restantes: "1..4"}
+      - {ok: false, error: CUENTA_BLOQUEADA, bloqueado_hasta: timestamptz, intentos_restantes: 0}
+      - {ok: false, error: PENDIENTE_APROBACION}
+      - {ok: false, error: CUENTA_SUSPENDIDA}
+    reglas: "teléfono inexistente, credencial inexistente y PIN incorrecto devuelven CREDENCIALES_INVALIDAS (no revelar existencia). 5 fallos → bloqueo 15 min. Sesión 12 h. Máximo de intentos serializado con FOR UPDATE."
+
+  app_sesion_lider:
+    firma: "app_sesion_lider(p_token text) returns jsonb"
+    autenticacion: anon (token)
+    parametros:
+      p_token: {tipo: string, requerido: true}
+    retorno_exito: {ok: true, expira_en: timestamptz, requiere_cambio: boolean, perfil: perfil}
+    retorno_error: [{ok: false, error: SESION_INVALIDA}]
+    efectos: "actualiza app_sesiones.ultimo_uso_en"
+
+  app_cerrar_sesion:
+    firma: "app_cerrar_sesion(p_token text) returns jsonb"
+    autenticacion: anon (token)
+    parametros:
+      p_token: {tipo: string, requerido: true}
+    retorno_exito: {ok: true}
+    efectos: "marca revocada_en; idempotente"
+
+  app_cambiar_pin:
+    firma: "app_cambiar_pin(p_token text, p_pin_actual text, p_pin_nuevo text) returns jsonb"
+    autenticacion: anon (token)
+    parametros:
+      p_token: {tipo: string, requerido: true}
+      p_pin_actual: {tipo: string, requerido: true}
+      p_pin_nuevo: {tipo: string, requerido: true, patron: "^[0-9]{4,8}$", regla: "no repetido, no secuencial, distinto del actual"}
+    retorno_exito: {ok: true}
+    retorno_error:
+      - {ok: false, error: SESION_INVALIDA}
+      - {ok: false, error: PIN_NO_CONFIGURADO}
+      - {ok: false, error: CUENTA_BLOQUEADA, bloqueado_hasta: timestamptz, intentos_restantes: 0}
+      - {ok: false, error: CREDENCIALES_INVALIDAS, intentos_restantes: "1..4", mensaje_contextual: "PIN actual incorrecto."}
+      - {ok: false, error: PIN_INVALIDO, mensaje: string}
+    efectos: "actualiza pin_hash (bcrypt), requiere_cambio=false, revoca las demás sesiones del perfil"
+
+  app_registro_lider:
+    firma: "app_registro_lider(p_nombre text, p_telefono text, p_categoria text) returns jsonb"
+    autenticacion: anon
+    parametros:
+      p_nombre: {tipo: string, requerido: true, min: 3, max: 120}
+      p_telefono: {tipo: string, requerido: true, patron: "^\\+?[0-9]{7,15}$"}
+      p_categoria: {tipo: enum:categoria_celula, requerido: true}
+    retorno_exito: {ok: true, id: uuid}
+    retorno_error:
+      - {ok: false, error: VALIDACION, campos: "mapa campo→mensaje"}
+      - {ok: false, error: TELEFONO_REGISTRADO}
+      - {ok: false, error: DEMASIADAS_SOLICITUDES}
+    efectos: "crea perfil con rol lider_celula, aprobado=false, nombre_celula=null"
+
+  app_reporte_crear:
+    firma: "app_reporte_crear(p_token, p_fecha_reunion, p_categoria, p_tipo, p_ubicacion, p_hombres, p_mujeres, p_jovenes, p_jovencitas, p_ninos, p_observaciones, p_visitantes, p_miembros_nuevos, p_ofrenda) returns jsonb"
+    autenticacion: anon (token de líder)
+    parametros:
+      p_token: {tipo: string, requerido: true}
+      p_fecha_reunion: {tipo: date, requerido: true, regla: "<= hoy America/Caracas y >= 2020-01-01"}
+      p_categoria: {tipo: enum:categoria_celula, requerido: true}
+      p_tipo: {tipo: enum:tipo_celula, requerido: true}
+      p_ubicacion: {tipo: string, requerido: true, min: 1, max: 200}
+      p_hombres: {tipo: integer, default: 0, rango: "0..10000"}
+      p_mujeres: {tipo: integer, default: 0, rango: "0..10000"}
+      p_jovenes: {tipo: integer, default: 0, rango: "0..10000"}
+      p_jovencitas: {tipo: integer, default: 0, rango: "0..10000"}
+      p_ninos: {tipo: integer, default: 0, rango: "0..10000"}
+      p_observaciones: {tipo: string, requerido: false, max: 1000}
+      p_visitantes: {tipo: integer, requerido: false, rango: "0..100000", requiere: migracion_003, nota: "null si el campo no se muestra; si schema_version 2 llega no nulo → CAMPO_NO_DISPONIBLE"}
+      p_miembros_nuevos: {tipo: integer, requerido: false, rango: "0..100000", requiere: migracion_003}
+      p_ofrenda: {tipo: numeric, requerido: false, rango: "0..999999999.99", decimales: 2, requiere: migracion_003, nota: "enviar como string decimal, p. ej. '125.50'; redondeo half-up en BD"}
+    retorno_exito: {ok: true, id: bigint}
+    retorno_error:
+      - {ok: false, error: SESION_INVALIDA}
+      - {ok: false, error: CUENTA_NO_ACTIVA}
+      - {ok: false, error: VALIDACION, campos: "mapa campo→mensaje"}
+      - {ok: false, error: REPORTE_DUPLICADO}
+      - {ok: false, error: CAMPO_NO_DISPONIBLE}
+    efectos: "inserta en reportes_celulas; en 003 copia red y sector del perfil; ubicacion siempre persistida; advisory lock por líder+fecha"
+
+  app_reportes_mis:
+    firma: "app_reportes_mis(p_token text, p_limite integer default 20, p_busqueda text default null) returns jsonb"
+    autenticacion: anon (token de líder)
+    parametros:
+      p_token: {tipo: string, requerido: true}
+      p_limite: {tipo: integer, default: 20, rango: "1..100"}
+      p_busqueda: {tipo: string, requerido: false, nota: "coincidencia literal sin distinguir mayúsculas en ubicación, observaciones, categoría, tipo y fecha (DD/MM/YYYY e YYYY-MM-DD)"}
+    retorno_exito: {ok: true, reportes: "array de reporte ordenado por fecha_reunion desc, created_at desc"}
+    retorno_error: [{ok: false, error: SESION_INVALIDA}]
+
+  app_admin_aprobar_lider:
+    firma: "app_admin_aprobar_lider(p_perfil_id uuid, p_pin text) returns jsonb"
+    autenticacion: authenticated (app_es_admin)
+    parametros:
+      p_perfil_id: {tipo: uuid, requerido: true}
+      p_pin: {tipo: string, requerido: true, regla: "PIN válido 4-8 dígitos"}
+    retorno_exito: {ok: true}
+    retorno_error:
+      - {ok: false, error: NO_AUTORIZADO}
+      - {ok: false, error: PIN_INVALIDO, mensaje: string}
+      - {ok: false, error: NO_ENCONTRADO}
+      - {ok: false, error: NO_PERMITIDO}
+    efectos: "upsert app_credenciales (requiere_cambio=true, reinicia intentos), perfiles.aprobado=true (trigger limpia suspendido_en)"
+
+  app_admin_suspender_lider:
+    firma: "app_admin_suspender_lider(p_perfil_id uuid) returns jsonb"
+    autenticacion: authenticated (app_es_admin)
+    parametros:
+      p_perfil_id: {tipo: uuid, requerido: true}
+    retorno_exito: {ok: true}
+    retorno_error:
+      - {ok: false, error: NO_AUTORIZADO}
+      - {ok: false, error: NO_ENCONTRADO}
+      - {ok: false, error: NO_PERMITIDO}
+    efectos: "perfiles.aprobado=false → trigger fija suspendido_en y revoca sesiones; no permite suspender a sí mismo ni a un perfil admin"
+
+  app_admin_restablecer_pin:
+    firma: "app_admin_restablecer_pin(p_perfil_id uuid, p_pin_nuevo text) returns jsonb"
+    autenticacion: authenticated (app_es_admin)
+    parametros:
+      p_perfil_id: {tipo: uuid, requerido: true}
+      p_pin_nuevo: {tipo: string, requerido: true, regla: "PIN válido 4-8 dígitos"}
+    retorno_exito: {ok: true}
+    retorno_error:
+      - {ok: false, error: NO_AUTORIZADO}
+      - {ok: false, error: PIN_INVALIDO, mensaje: string}
+      - {ok: false, error: NO_ENCONTRADO}
+      - {ok: false, error: NO_PERMITIDO}
+    efectos: "upsert app_credenciales con requiere_cambio=true; revoca todas las sesiones del perfil"
+
+# ----------------------------------------------------------------------------
+# ACCESO PostgREST DIRECTO (tablas)
+# ----------------------------------------------------------------------------
+postgrest:
+  seguro:
+    auth:
+      login_admin:
+        transporte: "supabase-js auth.signInWithPassword({email, password})"
+        http: "POST /auth/v1/token?grant_type=password"
+        exito: "sesión de Supabase Auth persistida en sessionStorage"
+        notas: "El registro público de Supabase Auth debe estar deshabilitado en el proyecto; las cuentas admin las crea el instalador."
+      logout_admin:
+        transporte: "supabase-js auth.signOut()"
+        http: "POST /auth/v1/logout"
+      resolver_perfil_admin:
+        http: "GET /rest/v1/perfiles?select=*&auth_user_id=eq.<uid>"
+        rls: "perfiles_select_self"
+        regla: "si no hay fila, o rol no es admin/lider_red, o no está activo → cerrar sesión y error SIN_PERFIL_ADMIN"
+    perfiles:
+      listar:
+        http: "GET /rest/v1/perfiles?select=*&order=aprobado.asc,nombre_completo.asc"
+        rls: "perfiles_select_admin"
+      actualizar_metadata:
+        http: "PATCH /rest/v1/perfiles?id=eq.<uuid>"
+        cuerpo: {nombre_completo: string, telefono: string|null, nombre_celula: string|null, categoria_predeterminada: enum|null, rol: enum, red: string|null, sector: string|null, anfitrion: string|null}
+        cuerpo_prohibido: [id, auth_user_id, aprobado, suspendido_en, created_at]
+        observacion: "solo enviar los campos modificados; aprobado se cambia únicamente con las RPC de aprobar/suspender"
+        rls: "perfiles_update_admin + GRANT UPDATE por columnas"
+        errores: [NO_AUTORIZADO, ULTIMO_ADMIN (SQLSTATE EB001), VALIDACION]
+    reportes:
+      listar:
+        http: "GET /rest/v1/reportes_celulas?select=*&order=fecha_reunion.desc,created_at.desc"
+        rls: "reportes_select_admin"
+        nota: "el motor de reportes filtra y pagina en cliente; no hay insert/update/delete directos para authenticated"
+  compatibilidad:
+    nota: "Solo para el esquema actual sin migraciones. La anon key permite leer/escribir; no ofrece garantías de seguridad. La UI debe advertirlo."
+    auth_lider:
+      http: "GET /rest/v1/perfiles?select=id,nombre_completo,rol,nombre_celula,categoria_predeterminada,aprobado,telefono,created_at&telefono=eq.<tel>&aprobado=eq.true&limit=1"
+      exito: "sesión local {perfil_id, expira_en} en sessionStorage"
+    auth_admin:
+      metodo: "SHA-256(clave ingresada) === EBENEZER_CONFIG.ADMIN_COMPAT_HASH usando crypto.subtle; si el contexto no es seguro (sin crypto.subtle) se deshabilita con mensaje"
+      luego: "GET /rest/v1/perfiles?select=*&rol=in.(admin,lider_red)&order=created_at.asc&limit=1"
+    registro:
+      http: "POST /rest/v1/perfiles"
+      cuerpo: {nombre_completo: string, telefono: string, rol: lider_celula, nombre_celula: null, categoria_predeterminada: enum, aprobado: false}
+      conflicto: "pre-consulta GET perfiles?select=id&telefono=eq.<tel>"
+    reporte_crear:
+      http: "POST /rest/v1/reportes_celulas"
+      cuerpo: {lider_id: uuid, fecha_reunion: date, categoria_celula: enum, tipo_celula: enum, ubicacion: string, hombres: int, mujeres: int, jovenes: int, jovencitas: int, ninos: int, observaciones: string|null}
+      nota: "no enviar columnas v3 si app_capacidades no está disponible"
+    reportes_mis:
+      http: "GET /rest/v1/reportes_celulas?select=*&lider_id=eq.<uuid>&order=fecha_reunion.desc,created_at.desc&limit=20"
+    admin_listar_perfiles:
+      http: "GET /rest/v1/perfiles?select=*&order=aprobado.asc,nombre_completo.asc"
+    admin_actualizar_perfil:
+      http: "PATCH /rest/v1/perfiles?id=eq.<uuid>"
+      cuerpo: {nombre_completo: string, telefono: string|null, nombre_celula: string|null, categoria_predeterminada: enum|null, rol: enum}
+    admin_aprobar_suspender:
+      http: "PATCH /rest/v1/perfiles?id=eq.<uuid>"
+      cuerpo: {aprobado: boolean}
+    admin_reportes:
+      http: "GET /rest/v1/reportes_celulas?select=*&order=fecha_reunion.desc,created_at.desc"
+
+# ----------------------------------------------------------------------------
+# CAPA JS DE ACCESO (js/api.js) — métodos que el resto de módulos consume
+# ----------------------------------------------------------------------------
+api_js:
+  namespace: EbenezerAPI
+  metodos:
+    detectarModo: {firma: "detectarModo({forzar=false}) → Promise<{modo, capacidades}>", cache: "memoria + sessionStorage (clave ebenezer_modo, 5 min)"}
+    loginLider: {firma: "loginLider(telefono, pin) → Promise<{ok, perfil, requiere_cambio}|{ok:false, error}>"}
+    loginAdmin: {firma: "loginAdmin({email, password}|{clave}) → Promise<{ok, perfil}|{ok:false, error}>"}
+    sesionActual: {firma: "sesionActual() → Promise<{tipo:'lider'|'admin', perfil}|null>", notas: "valida expiración; en seguro llama app_sesion_lider o auth.getUser"}
+    cerrarSesion: {firma: "cerrarSesion() → Promise<void>", notas: "revoca token / signOut / limpia sessionStorage"}
+    registrarLider: {firma: "registrarLider({nombre_completo, telefono, categoria_predeterminada}) → Promise<{ok, id?}|{ok:false, error, campos?}>"}
+    crearReporte: {firma: "crearReporte(datosReporte) → Promise<{ok, id?}|{ok:false, error, campos?}>", opciones: "solo incluye p_visitantes/p_miembros_nuevos/p_ofrenda si capacidades.reportes_ampliados"}
+    listarMisReportes: {firma: "listarMisReportes({limite=20, busqueda=''}) → Promise<{ok, reportes}>"}
+    cambiarPin: {firma: "cambiarPin(pinActual, pinNuevo) → Promise<{ok, error?}>", solo_seguro: true}
+    listarPerfiles: {firma: "listarPerfiles() → Promise<{ok, perfiles}>", solo_admin: true}
+    actualizarPerfil: {firma: "actualizarPerfil(id, cambios) → Promise<{ok, error?}>", solo_admin: true}
+    aprobarLider: {firma: "aprobarLider(id, pin) → Promise<{ok, error?}>", solo_admin: true, seguro: "RPC app_admin_aprobar_lider", compat: "PATCH aprobado=true"}
+    suspenderLider: {firma: "suspenderLider(id) → Promise<{ok, error?}>", solo_admin: true, seguro: "RPC app_admin_suspender_lider", compat: "PATCH aprobado=false"}
+    restablecerPin: {firma: "restablecerPin(id, pin) → Promise<{ok, error?}>", solo_admin: true, solo_seguro: true}
+    listarReportes: {firma: "listarReportes() → Promise<{ok, reportes}>", solo_admin: true, nota: "devuelve todos los reportes; el filtrado/paginación se hace en cliente con reportes-core"}
+  mapeo_errores:
+    postgrest_42501: NO_AUTORIZADO
+    postgrest_EB001: ULTIMO_ADMIN
+    postgrest_PGRST202_o_42883: RPC_NO_DISPONIBLE
+    gotrue_invalid_credentials: AUTH_INVALIDA
+    gotrue_email_not_confirmed: AUTH_INVALIDA
+    fetch_failure: ERROR_RED
+
+# ----------------------------------------------------------------------------
+# ERRORES (código estable → significado → mensaje sugerido de UI)
+# ----------------------------------------------------------------------------
+errors:
+  CREDENCIALES_INVALIDAS:
+    http: 200
+    significado: "Teléfono/PIN incorrectos (o perfil inexistente). No revela si el teléfono existe."
+    mensaje_usuario: "Teléfono o PIN incorrectos."
+    mensajes_contextuales:
+      app_cambiar_pin: "PIN actual incorrecto."
+    extra: intentos_restantes
+  CUENTA_BLOQUEADA:
+    http: 200
+    significado: "5 intentos fallidos en 15 minutos."
+    mensaje_usuario: "Demasiados intentos. Intenta de nuevo en unos minutos."
+    extra: [bloqueado_hasta, intentos_restantes]
+  PENDIENTE_APROBACION:
+    http: 200
+    significado: "PIN correcto, perfil aún no aprobado."
+    mensaje_usuario: "Tu solicitud aún está pendiente de aprobación por la administración."
+  CUENTA_SUSPENDIDA:
+    http: 200
+    significado: "PIN correcto, perfil suspendido."
+    mensaje_usuario: "Tu cuenta está suspendida. Contacta a la administración."
+  CUENTA_NO_ACTIVA:
+    http: 200
+    significado: "Token válido pero perfil no aprobado o suspendido."
+    mensaje_usuario: "Tu cuenta no está activa."
+  PIN_NO_CONFIGURADO:
+    http: 200
+    significado: "El perfil no tiene credencial."
+    mensaje_usuario: "Tu PIN aún no ha sido asignado. Contacta a la administración."
+  PIN_INVALIDO:
+    http: 200
+    significado: "PIN nuevo con formato inválido o trivial."
+    mensaje_usuario: "El PIN debe tener entre 4 y 8 dígitos, sin secuencias ni dígitos repetidos."
+  SESION_INVALIDA:
+    http: 200
+    significado: "Token ausente, vencido, revocado o perfil inactivo."
+    mensaje_usuario: "Tu sesión expiró. Inicia sesión nuevamente."
+  NO_AUTORIZADO:
+    http: 401/403
+    significado: "Sin sesión de administración activa o sin privilegios."
+    mensaje_usuario: "No tienes autorización para esta acción."
+  NO_PERMITIDO:
+    http: 200
+    significado: "Acción no permitida sobre ese perfil (p. ej. suspender una cuenta admin o a sí mismo)."
+    mensaje_usuario: "Esta acción no está permitida."
+  NO_ENCONTRADO:
+    http: 200
+    significado: "Perfil inexistente."
+    mensaje_usuario: "El perfil ya no existe."
+  VALIDACION:
+    http: 200
+    significado: "Uno o más campos inválidos."
+    mensaje_usuario: "Revisa los campos marcados."
+    extra: campos
+  TELEFONO_REGISTRADO:
+    http: 200
+    significado: "El teléfono ya existe."
+    mensaje_usuario: "Este número de teléfono ya tiene una solicitud o cuenta registrada."
+  REPORTE_DUPLICADO:
+    http: 200
+    significado: "Ya existe un reporte de este líder para esa fecha."
+    mensaje_usuario: "Ya enviaste un reporte para esa fecha."
+  CAMPO_NO_DISPONIBLE:
+    http: 200
+    significado: "Se enviaron campos de la migración 003 sin tenerla aplicada."
+    mensaje_usuario: "Los campos ampliados no están disponibles en el esquema actual."
+  DEMASIADAS_SOLICITUDES:
+    http: 200
+    significado: "Más de 30 registros en 10 minutos."
+    mensaje_usuario: "Demasiadas solicitudes en poco tiempo. Intenta más tarde."
+  ULTIMO_ADMIN:
+    http: 200
+    significado: "SQLSTATE EB001: se intentó desactivar o degradar al último administrador activo."
+    mensaje_usuario: "No se puede desactivar al último administrador activo."
+  SIN_PERFIL_ADMIN:
+    http: 200
+    significado: "Login de Supabase Auth correcto pero sin perfil admin/lider_red activo enlazado."
+    mensaje_usuario: "Esta cuenta no tiene acceso al panel administrativo."
+  AUTH_INVALIDA:
+    http: 400
+    significado: "Credenciales de Supabase Auth incorrectas (email/contraseña)."
+    mensaje_usuario: "Correo electrónico o contraseña incorrectos."
+  CONFIG_INCOMPLETA:
+    http: n/a
+    significado: "EBENEZER_CONFIG sin SUPABASE_URL/SUPABASE_ANON_KEY o falta vendor/supabase-js."
+    mensaje_usuario: "La aplicación no está configurada. Ejecuta la instalación."
+  RPC_NO_DISPONIBLE:
+    http: n/a
+    significado: "La RPC no existe (se interpreta como modo compatibilidad si es app_capacidades)."
+    mensaje_usuario: "Operación no disponible en el modo actual."
+  ERROR_RED:
+    http: n/a
+    significado: "Fallo de red o Supabase inaccesible."
+    mensaje_usuario: "No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo."
+  ERROR_DESCONOCIDO:
+    http: n/a
+    significado: "Error no clasificado; se registra en consola sin datos sensibles."
+    mensaje_usuario: "Ocurrió un error inesperado. Intenta de nuevo."
+
+# ----------------------------------------------------------------------------
+# VALIDACIONES (servidor manda; el cliente replica para UX)
+# ----------------------------------------------------------------------------
+validation:
+  telefono: {patron: "^\\+?[0-9]{7,15}$", normalizacion: "eliminar espacios, guiones, paréntesis y puntos"}
+  nombre_completo: {min: 3, max: 120}
+  nombre_celula: {max: 120}
+  red: {max: 100}
+  sector: {max: 100}
+  anfitrion: {max: 150}
+  ubicacion: {min: 1, max: 200, obligatorio_al_crear: true}
+  observaciones: {max: 1000}
+  pin: {patron: "^[0-9]{4,8}$", reglas: ["no todos los dígitos iguales", "no secuencia ascendente ni descendente"]}
+  asistencia:
+    por_segmento: "entero 0..10000"
+    total_minimo: 1
+  visitantes: "entero 0..100000 o null"
+  miembros_nuevos: "entero 0..100000 o null"
+  ofrenda: "decimal 0..999999999.99 con 2 decimales (half-up) o null"
+  fecha_reunion: ["<= hoy en America/Caracas", ">= 2020-01-01", "formato YYYY-MM-DD"]
+  cruce:
+    - regla: "un reporte por líder y fecha (RPC; en compatibilidad solo aviso en cliente)"
+    - regla: "el primer administrador creado por el instalador debe quedar activo y enlazado; el trigger impide desactivar al último"
+    - regla: "rol admin no usa PIN; no se puede aprobar/suspender/restablecer PIN a un perfil admin mediante RPC"
+    - regla: "al suspender (aprobado true→false) se fija suspendido_en y se revocan sesiones"
+    - regla: "al aprobar (aprobado false→true) se limpia suspendido_en y se exige PIN (RPC app_admin_aprobar_lider)"
+    - regla: "al crear reporte en modo seguro v3, red y sector se copian del perfil y no se aceptan del cliente"
+  período:
+    - regla: "semana: [inicioSemana(fecha_referencia, inicio_semana), +6 días]"
+    - regla: "mes: [primer día del mes de fecha_referencia, último día del mismo mes]"
+    - regla: "anio: [01/01 del año de fecha_referencia, 31/12 del mismo año]"
+    - regla: "personalizado: desde <= hasta; ambos YYYY-MM-DD; rango máximo 3660 días"
+    - regla: "período anterior: ventana inmediatamente anterior de igual número de días: fin_anterior = inicio - 1 día; inicio_anterior = fin_anterior - (duracion_dias - 1)"
+    - regla: "variación porcentual: si anterior > 0 → (actual - anterior) / anterior * 100 (1 decimal); si anterior = 0 y actual = 0 → 0, tendencia igual; si anterior = 0 y actual > 0 → porcentaje null, tendencia nuevo; si actual = 0 y anterior > 0 → -100, tendencia baja"
+    - regla: "tendencia por signo de delta (actual - anterior), independiente del redondeo del porcentaje"
+
+# ----------------------------------------------------------------------------
+# EXPORTACIONES (cliente, sin servidor)
+# ----------------------------------------------------------------------------
+exports:
+  csv:
+    codificacion: "UTF-8 con BOM (\\uFEFF)"
+    separador: ";"
+    fin_de_linea: "\\r\\n"
+    comillas: "solo cuando el valor contiene ; \" o salto de línea; comillas internas duplicadas"
+    decimal_ofrenda: "coma decimal con 2 decimales (p. ej. 1234,50); separador de miles sin punto"
+    nombre: "ebenezer_informe_<periodo.tipo>_<inicio>_<fin>.csv"
+    hojas: [detalle]
+    columnas_detalle: [Fecha, Líder, Célula, Red, Sector, Ubicación, Categoría, Tipo, Hombres, Mujeres, Jóvenes, Jovencitas, Niños, Total asistentes, Visitantes, Miembros nuevos, "Ofrenda (Bs)", Observaciones]
+    columnas_no_disponibles: "se omiten si disponible.<campo> = false"
+  excel_xml:
+    formato: "SpreadsheetML 2003 (XML) con extensión .xls"
+    hojas: [Resumen, Por líder, Por célula, Por categoría, Por tipo, Detalle]
+    nombre: "ebenezer_informe_<periodo.tipo>_<inicio>_<fin>.xls"
+    escapado: "escapar & < > \" ' en todo texto"
+  pdf:
+    metodo: "window.print() con estilos @media print en css/print.css"
+    nombre_sugerido: "Reports_Red_Ebenezer_<inicio>_<fin>.pdf"
+    contenido: "membrete con logo, período, KPIs, gráficos (canvas convertidos a imagen), desgloses, alertas de inactividad y detalle; firmas 'Mayvel Mora y Vanessa de Mora' y 'Pastor Principal'"
+    regla: "todo contenido dinámico escapado; los campos no disponibles se muestran como 'No disponible en el esquema actual'"
+
+# ----------------------------------------------------------------------------
+# EVENTOS DE UI (CustomEvent en window)
+# ----------------------------------------------------------------------------
+ui_events:
+  ebenezer:modo-detectado:
+    detail: {modo: enum:modo, capacidades: capacidades|null}
+    cuando: "tras resolver detectarModo() en cada página"
+  ebenezer:sesion-expirada:
+    detail: {origen: "lider|admin"}
+    cuando: "SESION_INVALIDA, expiración local o 401 de Supabase Auth"
+    efecto: "limpiar sessionStorage y redirigir a index.html?sesion=expirada; index.html lee el parámetro con URLSearchParams, muestra «Tu sesión expiró. Inicia sesión nuevamente.» (aria-live) y limpia la URL con history.replaceState(null, '', location.pathname) sin recargar"
+  ebenezer:datos-actualizados:
+    detail: {entidad: "perfiles|reportes"}
+    cuando: "tras una escritura exitosa (alta de reporte, aprobación, edición, suspensión)"
+    efecto: "las vistas suscritas recargan datos"
+  ebenezer:pin-requiere-cambio:
+    detail: {perfil_id: uuid}
+    cuando: "login o app_sesion_lider devuelve requiere_cambio = true"
+    efecto: "panel del líder muestra el formulario de cambio de PIN y el aviso correspondiente"
+
+# ----------------------------------------------------------------------------
+# TEXTOS DE MARCA Y CONTENIDO FIJO
+# ----------------------------------------------------------------------------
+branding:
+  nombre: "Red Ebenezer"
+  subtitulo: "Iglesia de Dios en Casa"
+  versiculo: "“Hasta aquí nos ha ayudado Dios” — 1 Samuel 7:12"
+  lideres_red: "Mayvel Mora y Vanessa de Mora"
+  logo: "img/logo-ebenezer.png"
+  nota: "Sustituir la variante 'Maybel' por 'Mayvel' en admin.html (encabezado y firmas)."
