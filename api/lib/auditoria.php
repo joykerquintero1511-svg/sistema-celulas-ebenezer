@@ -8,17 +8,22 @@
 if (!defined('EBENEZER_API')) { http_response_code(404); exit; }
 
 /**
- * Inserta una fila en `auditoria` con el actor del slot activo (admin o líder)
- * y el hash de la IP. Best-effort: los fallos no interrumpen la operación.
+ * Inserta una fila en `auditoria` con el actor indicado o, si no se pasa, el
+ * del slot activo (admin o líder), y el hash de la IP. El actor explícito sirve
+ * para acciones que invalidan el propio slot (p. ej. degradar el rol propio).
+ * Best-effort: los fallos no interrumpen la operación.
  */
-function auditar(string $accion, ?string $entidad = null, ?string $entidadId = null, array $detalle = []): void
+function auditar(string $accion, ?string $entidad = null, ?string $entidadId = null, array $detalle = [], ?array $actor = null): void
 {
     try {
         $actorId = null;
         $actorRol = null;
-        $perfil = sesion_slot('admin');
-        if (!$perfil) {
-            $perfil = sesion_slot('lider');
+        $perfil = $actor;
+        if (!is_array($perfil)) {
+            $perfil = sesion_slot('admin');
+            if (!$perfil) {
+                $perfil = sesion_slot('lider');
+            }
         }
         if ($perfil) {
             $actorId = (string) $perfil['id'];

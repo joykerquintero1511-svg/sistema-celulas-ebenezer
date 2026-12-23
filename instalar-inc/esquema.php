@@ -23,6 +23,10 @@ function ejecutar_sql(PDO $pdo, string $archivo): int
     if ($contenido === false) {
         throw new InstaladorError('No se pudo leer el archivo SQL ' . basename($archivo) . '.');
     }
+    // Un BOM UTF-8 al inicio impediría reconocer la primera línea de comentario.
+    if (strncmp($contenido, "\xEF\xBB\xBF", 3) === 0) {
+        $contenido = substr($contenido, 3);
+    }
     $sentencias = [];
     $buffer = '';
     foreach (preg_split('/\r\n|\r|\n/', $contenido) as $linea) {

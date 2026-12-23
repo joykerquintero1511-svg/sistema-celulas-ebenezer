@@ -230,7 +230,8 @@ function accion_perfil_actualizar(): array
     if ($resultado['estado'] === 'telefono_duplicado') {
         api_error('VALIDACION', ['campos' => ['telefono' => 'Este número de teléfono ya está registrado en otro perfil.']]);
     }
-    auditar('perfil_actualizar', 'perfil', $id, ['campos' => array_keys($cuerpo)]);
+    // El actor se pasa explícitamente: si se degradó su propio rol, su slot ya no valida.
+    auditar('perfil_actualizar', 'perfil', $id, ['campos' => array_keys($cuerpo)], $actor);
     return ['ok' => true];
 }
 

@@ -13,7 +13,9 @@
     "test": "node --test tests/fechas.test.cjs tests/reportes-core.test.cjs tests/exportacion.test.cjs tests/errores.test.cjs",
     "smoke": "node tests/smoke.mjs",
     "sql": "node tests/sql-pglite.mjs",
-    "verificar": "node scripts/verificar.mjs"
+    "verificar": "node scripts/verificar.mjs",
+    "empaquetar:hosting": "node scripts/empaquetar-hosting.mjs",
+    "test:hosting": "node --test tests/hosting/empaquetado.test.mjs"
   },
   "dependencies": {
     "pg": "^8.13.1"

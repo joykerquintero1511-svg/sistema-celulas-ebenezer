@@ -96,6 +96,10 @@ function responder_error(ApiException $e): never
         'mensaje' => ($e->mensaje !== null && $e->mensaje !== '') ? $e->mensaje : mensaje_catalogo($e->codigo),
     ];
     foreach ($e->extra as $clave => $valor) {
+        // Un mapa de campos vacío debe serializarse como objeto JSON ({}), no como lista ([]).
+        if ($clave === 'campos' && is_array($valor) && $valor === []) {
+            $valor = new stdClass();
+        }
         $datos[$clave] = $valor;
     }
     responder($datos, $e->http);

@@ -328,7 +328,8 @@ function accion_logout(): array
     }
     sesion_cerrar($tipo);
     $respuesta = ['ok' => true];
-    if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['auth'])) {
+    // La sesión PHP sigue viva tras cerrar un solo slot: se devuelve el token vigente.
+    if (session_status() === PHP_SESSION_ACTIVE) {
         $respuesta['csrf_token'] = csrf_token();
     }
     return $respuesta;

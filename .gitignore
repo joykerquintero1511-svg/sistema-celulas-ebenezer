@@ -13,3 +13,10 @@ instalar.lock.json
 .DS_Store
 Thumbs.db
 *.log
+
+# Paquete de hosting (se regenera con: npm run empaquetar:hosting)
+dist/
+
+# Configuración local del backend PHP (la genera instalar.php; contiene secretos)
+config/config.php
+config/instalar.lock

@@ -68,6 +68,7 @@ Abre `http://localhost:8080/index.html`. La configuración de Supabase está en 
 ## Instalación y operación
 
 - [docs/INTEGRACION_SUPABASE.md](docs/INTEGRACION_SUPABASE.md): qué falta aplicar en Supabase, camino automático con el instalador y camino manual por SQL Editor.
+- [docs/MIGRACION_HOSTING.md](docs/MIGRACION_HOSTING.md): versión PHP 8 + MySQL/MariaDB para hosting cPanel, empaquetado y pruebas locales. Paquete listo para subir: `dist/ebenezer-hosting.zip` (incluye `LEEME-HOSTING.md`).
 - [docs/INSTALACION.md](docs/INSTALACION.md): instalador CLI (`npm run instalar`), variables, lock, migraciones, hosting y solución de problemas.
 - [docs/OPERACION.md](docs/OPERACION.md): roles, flujos, motor de reportes, respaldos, seguridad y mantenimiento.
 
